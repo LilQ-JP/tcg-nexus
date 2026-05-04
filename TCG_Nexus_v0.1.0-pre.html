@@ -1,0 +1,4974 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <title>TCG Nexus v0.1.0-pre</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1.0">
+    <style>
+        :root {
+            --card-w: 70px;
+            --card-h: 100px;
+        }
+
+        body {
+            margin: 0;
+            background: #1a1a1a;
+            color: #eee;
+            font-family: sans-serif;
+            user-select: none;
+            overflow: hidden; /* Fix layout to 100vh */
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .resizer {
+            height: 10px;
+            background: #333;
+            cursor: row-resize;
+            flex-shrink: 0;
+            transition: background 0.2s;
+            z-index: 100;
+            margin: 0;
+        }
+        .resizer:hover, .resizer.dragging {
+            background: #0078d7;
+        }
+
+        #toolbar {
+            display: flex;
+            gap: 10px;
+            padding: 10px;
+            background: #333;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            border-bottom: 2px solid #444;
+            flex-wrap: wrap;
+        }
+
+        button,
+        .btn-label {
+            padding: 8px 15px;
+            background: #555;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+            text-align: center;
+            transition: background 0.2s;
+        }
+
+        button:hover,
+        .btn-label:hover {
+            background: #666;
+        }
+
+        input[type="file"] {
+            display: none;
+        }
+
+        .btn-danger {
+            background: #a00;
+        }
+
+        .btn-danger:hover {
+            background: #c00;
+        }
+
+        .btn-primary {
+            background: #0078d7;
+        }
+
+        .btn-primary:hover {
+            background: #005a9e;
+        }
+
+        .btn-success {
+            background: #2e7d32;
+        }
+
+        .btn-success:hover {
+            background: #1b5e20;
+        }
+
+        .btn-warning {
+            background: #d48806;
+            color: #fff;
+            font-weight: bold;
+        }
+
+        .btn-warning:hover {
+            background: #b07005;
+        }
+
+        .btn-purple {
+            background: #673ab7;
+            color: #fff;
+            font-weight: bold;
+        }
+
+        .btn-purple:hover {
+            background: #512da8;
+        }
+
+        #field {
+            display: flex;
+            flex-direction: column;
+            flex-grow: 1;
+            overflow: hidden;
+            box-sizing: border-box;
+        }
+
+        #field-top, #field-middle, #field-bottom {
+            display: flex;
+            flex-wrap: nowrap; /* エリアの水平並び */
+            overflow-x: auto;
+            overflow-y: hidden;
+            gap: 15px;
+            padding: 15px;
+            align-items: stretch;
+            box-sizing: border-box;
+        }
+
+        #field-top {
+            flex: 0 0 35vh;
+            background: #1e1e1e;
+        }
+
+        body.solo-mode #field-top,
+        body.solo-mode #resizer-1 {
+            display: none;
+        }
+
+        #field-middle {
+            flex: 1 1 auto;
+            background: #1a1a1a;
+        }
+
+        #field-bottom {
+            flex: 0 0 25vh;
+            background: #252525;
+            box-shadow: inset 0 5px 15px rgba(0, 0, 0, 0.5);
+        }
+
+        .zone {
+            background: rgba(255, 255, 255, 0.05);
+            border: 2px dashed #444;
+            border-radius: 8px;
+            min-width: 180px;
+            padding: 10px;
+            display: flex;
+            flex-direction: column;
+            box-sizing: border-box;
+            resize: horizontal;
+            overflow: hidden;
+            position: relative;
+            flex-grow: 1;
+        }
+
+        .zone-cards {
+            display: flex;
+            flex-wrap: nowrap;
+            gap: 10px;
+            align-items: center;
+            overflow-x: auto;
+            overflow-y: hidden;
+            flex-grow: 1;
+            padding-bottom: 5px;
+        }
+
+        .remote-zone {
+            border-style: solid;
+            border-color: #5f6d7a;
+            background: rgba(80, 100, 120, 0.12);
+        }
+
+        .remote-zone .zone-title {
+            color: #c8d7e6;
+        }
+
+        .remote-empty {
+            align-self: center;
+            color: #888;
+            font-size: 13px;
+            padding: 12px 16px;
+            border: 1px dashed #555;
+            border-radius: 6px;
+            background: rgba(255, 255, 255, 0.03);
+        }
+        /* リサイズカーソル用 */
+        .zone::after {
+            content: '';
+            position: absolute;
+            right: 2px;
+            bottom: 2px;
+            width: 12px;
+            height: 12px;
+            background: linear-gradient(135deg, transparent 50%, #666 50%, #666 60%, transparent 60%, transparent 70%, #666 70%, #666 80%, transparent 80%);
+            pointer-events: none;
+            opacity: 0.6;
+        }
+
+        .zone-header {
+            width: 100%;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+            border-bottom: 1px solid #444;
+            padding-bottom: 5px;
+        }
+
+        .zone-title {
+            font-size: 12px;
+            color: #aaa;
+            font-weight: bold;
+            pointer-events: none;
+        }
+
+        .zone-drag-handle {
+            cursor: grab;
+            color: #888;
+            font-size: 18px;
+            padding: 0 5px;
+        }
+
+        .card {
+            width: var(--card-w);
+            height: var(--card-h);
+            flex-shrink: 0;
+            background: #fff;
+            background-size: cover;
+            background-position: center;
+            border-radius: 4px;
+            position: relative;
+            cursor: pointer;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.5);
+            transition: transform 0.1s;
+            z-index: 10;
+        }
+
+        .card.face-down {
+            background:
+                linear-gradient(135deg, rgba(255, 255, 255, 0.08) 25%, transparent 25%) 0 0 / 14px 14px,
+                linear-gradient(135deg, transparent 75%, rgba(255, 255, 255, 0.08) 75%) 0 0 / 14px 14px,
+                linear-gradient(145deg, #2a2f3a, #11151d) !important;
+            border: 1px solid #555;
+        }
+
+        .card.selected {
+            outline: 3px solid #ffcc00;
+            transform: translateY(-5px);
+        }
+
+        .card.rotated-90 {
+            transform: rotate(90deg);
+            margin: 0 15px;
+        }
+
+        .card.rotated-180 {
+            transform: rotate(180deg);
+        }
+
+        .top-layer {
+            position: absolute;
+            inset: 0;
+            background-color: #222;
+            background-size: cover;
+            border-radius: 4px;
+            pointer-events: none;
+            z-index: 5;
+            border: 1px solid #555;
+            transition: transform 0.1s;
+        }
+
+        .top-layer.rotated-90 {
+            transform: rotate(90deg);
+            margin: 0;
+        }
+
+        .top-info {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            pointer-events: none;
+            z-index: 6;
+        }
+
+        .top-count {
+            font-size: 18px;
+            font-weight: bold;
+            color: #fff;
+            text-shadow: 0 0 3px #000, 0 0 6px #000;
+        }
+
+        .order-badge {
+            position: absolute;
+            top: -10px;
+            left: -10px;
+            background: #ffcc00;
+            color: #000;
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            font-size: 12px;
+            border: 1px solid #000;
+            z-index: 30;
+            pointer-events: none;
+        }
+
+        .zone-count-badge {
+            position: absolute;
+            bottom: -5px;
+            left: -5px;
+            background: #000;
+            color: white;
+            padding: 2px 6px;
+            border-radius: 10px;
+            font-size: 11px;
+            font-weight: bold;
+            pointer-events: none;
+            z-index: 30;
+            border: 1px solid #777;
+        }
+
+        .badge-under {
+            position: absolute;
+            bottom: -5px;
+            right: -5px;
+            background: #0078d7;
+            color: white;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 11px;
+            font-weight: bold;
+            pointer-events: none;
+            z-index: 25;
+            border: 1px solid #fff;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+        }
+
+        .badge-top {
+            position: absolute;
+            top: -5px;
+            right: -5px;
+            background: #e91e63;
+            color: white;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 11px;
+            font-weight: bold;
+            pointer-events: none;
+            z-index: 25;
+            border: 1px solid #fff;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+        }
+
+        .facedown-badge {
+            position: absolute;
+            top: 5px;
+            right: 5px;
+            background: rgba(0, 0, 0, 0.8);
+            color: #fff;
+            font-size: 13px;
+            font-weight: bold;
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 1px solid #aaa;
+            z-index: 20;
+            pointer-events: none;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+        }
+
+        #context-menu {
+            position: fixed;
+            display: none;
+            background: #2a2a2a;
+            border: 1px solid #444;
+            z-index: 9999;
+            min-width: 240px;
+            border-radius: 4px;
+            padding: 5px 0;
+            padding-top: 28px;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.7);
+        }
+
+        .menu-close-btn {
+            position: absolute;
+            top: 4px;
+            right: 6px;
+            background: transparent;
+            border: none;
+            color: #888;
+            font-size: 16px;
+            cursor: pointer;
+            line-height: 1;
+            padding: 2px 4px;
+            border-radius: 3px;
+            z-index: 10;
+        }
+
+        .menu-close-btn:hover {
+            color: #fff;
+            background: #a00;
+        }
+
+        .menu-item {
+            padding: 10px 15px;
+            cursor: pointer;
+            font-size: 13px;
+            color: #eee;
+        }
+
+        .menu-item:hover {
+            background: #0078d7;
+        }
+
+        .menu-divider {
+            height: 1px;
+            background: #444;
+            margin: 4px 0;
+        }
+
+        .menu-group {
+            padding: 5px 15px;
+            font-size: 10px;
+            color: #888;
+            font-weight: bold;
+            background: #222;
+        }
+
+        #modal-overlay {
+            display: none;
+            position: fixed;
+            top: 60px;
+            right: 20px;
+            width: 420px;
+            min-width: 320px;
+            min-height: 240px;
+            height: min(620px, calc(100vh - 80px));
+            max-width: calc(100vw - 40px);
+            max-height: calc(100vh - 80px);
+            background: rgba(30, 30, 30, 0.97);
+            z-index: 5000;
+            flex-direction: column;
+            border: 2px solid #555;
+            border-radius: 10px;
+            box-shadow: 0 8px 40px rgba(0,0,0,0.8);
+            overflow: hidden;
+            resize: both;
+        }
+
+        #modal-overlay::after,
+        #preview-popup::after,
+        #log-modal-overlay::after,
+        #dialog-box::after,
+        #network-modal::after,
+        .app-modal::after {
+            content: '';
+            position: absolute;
+            right: 5px;
+            bottom: 5px;
+            width: 14px;
+            height: 14px;
+            background:
+                linear-gradient(135deg, transparent 45%, rgba(255,255,255,0.48) 45%, rgba(255,255,255,0.48) 55%, transparent 55%),
+                linear-gradient(135deg, transparent 65%, rgba(255,255,255,0.32) 65%, rgba(255,255,255,0.32) 75%, transparent 75%);
+            pointer-events: none;
+            opacity: 0.75;
+        }
+
+        #modal-container {
+            background: transparent;
+            padding: 12px;
+            width: 100%;
+            height: 100%;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            box-sizing: border-box;
+        }
+        #modal-header-bar {
+            width: 100%;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 8px;
+            flex-shrink: 0;
+            cursor: grab;
+            background: rgba(255,255,255,0.04);
+            padding: 4px 0;
+            border-radius: 6px;
+            user-select: none;
+        }
+        #modal-close-x {
+            background: #555;
+            border: none;
+            color: #fff;
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            font-size: 18px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            transition: background 0.2s;
+        }
+        #modal-close-x:hover { background: #c00; }
+
+        .modal-title {
+            color: #fff;
+            margin-bottom: 10px;
+            text-align: center;
+        }
+
+        .modal-buttons {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+
+        .modal-card-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 20px;
+            justify-content: center;
+            align-items: center;
+            min-height: 140px;
+            background: rgba(0, 0, 0, 0.3);
+            padding: 15px;
+            border-radius: 8px;
+            width: 100%;
+            box-sizing: border-box;
+        }
+
+        .modal-subtitle {
+            color: #aaa;
+            margin: 10px 0 5px 0;
+            font-size: 14px;
+            text-align: center;
+            width: 100%;
+            font-weight: bold;
+        }
+
+        .modal-divider-line {
+            width: 100%;
+            height: 2px;
+            background: #555;
+            margin: 20px 0;
+        }
+
+        .btn-modal {
+            background: #555;
+            padding: 10px 20px;
+            border-radius: 5px;
+            color: white;
+            cursor: pointer;
+            border: none;
+            font-size: 14px;
+        }
+
+        .btn-modal:hover {
+            background: #777;
+        }
+
+        .btn-modal-primary {
+            background: #0078d7;
+            font-weight: bold;
+        }
+
+        .btn-modal-primary:hover {
+            background: #005a9e;
+        }
+
+        .btn-modal-success {
+            background: #2e7d32;
+            font-weight: bold;
+        }
+
+        .btn-modal-success:hover {
+            background: #1b5e20;
+        }
+
+        #preview-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.5);
+            z-index: 10000;
+        }
+
+        #preview-popup {
+            position: fixed;
+            background: #222;
+            border-radius: 12px;
+            box-shadow: 0 0 40px rgba(0, 0, 0, 0.9);
+            padding: 10px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            cursor: default;
+            user-select: none;
+            min-width: 120px;
+            min-height: 80px;
+            max-width: calc(100vw - 30px);
+            max-height: calc(100vh - 30px);
+            overflow: auto;
+            resize: both;
+        }
+
+        #preview-popup-header {
+            width: 100%;
+            display: flex;
+            justify-content: flex-end;
+            margin-bottom: 6px;
+        }
+
+        #preview-close-btn {
+            background: #555;
+            border: none;
+            color: #fff;
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            font-size: 16px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: background 0.2s;
+            flex-shrink: 0;
+        }
+
+        #preview-close-btn:hover {
+            background: #c00;
+        }
+
+        #preview-img {
+            max-width: 100%;
+            max-height: calc(100vh - 90px);
+            border-radius: 10px;
+            box-shadow: 0 0 20px rgba(0, 0, 0, 0.8);
+            object-fit: contain;
+            display: block;
+        }
+
+        #dialog-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.85);
+            z-index: 20000;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+        }
+
+        /* ログモーダル用CSS */
+        #log-modal-overlay {
+            display: none;
+            position: fixed;
+            top: 60px;
+            left: 20px;
+            width: 320px;
+            height: min(420px, calc(100vh - 80px));
+            min-width: 280px;
+            min-height: 180px;
+            max-width: calc(100vw - 40px);
+            max-height: calc(100vh - 80px);
+            background: rgba(30, 30, 30, 0.95);
+            z-index: 5000;
+            flex-direction: column;
+            border: 2px solid #555;
+            border-radius: 8px;
+            box-shadow: 0 8px 30px rgba(0,0,0,0.8);
+            overflow: hidden;
+            resize: both;
+        }
+        #log-modal-header {
+            width: 100%;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px 12px;
+            background: rgba(255,255,255,0.1);
+            box-sizing: border-box;
+            cursor: grab;
+            user-select: none;
+        }
+        #log-container {
+            padding: 10px;
+            overflow-y: auto;
+            font-size: 13px;
+            color: #eee;
+            flex-grow: 1;
+        }
+        .log-entry {
+            margin-bottom: 6px;
+            border-bottom: 1px solid #444;
+            padding-bottom: 4px;
+        }
+        .log-time {
+            color: #aaa;
+            font-size: 11px;
+            margin-right: 5px;
+        }
+
+        #dialog-box {
+            background: #2a2a2a;
+            position: relative;
+            padding: 30px;
+            border-radius: 12px;
+            max-width: 450px;
+            width: 90%;
+            min-width: 280px;
+            min-height: 160px;
+            max-height: calc(100vh - 40px);
+            border: 2px solid #555;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.8);
+            resize: both;
+            overflow: auto;
+        }
+
+        .btn-dialog {
+            padding: 12px 20px;
+            border-radius: 6px;
+            border: none;
+            font-size: 15px;
+            font-weight: bold;
+            cursor: pointer;
+            color: white;
+            flex: 1;
+            transition: opacity 0.2s;
+        }
+
+        .btn-dialog:hover {
+            opacity: 0.8;
+        }
+
+        .btn-dialog-a {
+            background: #0078d7;
+        }
+
+        .btn-dialog-b {
+            background: #e91e63;
+        }
+
+        #network-status {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 0 10px;
+            min-height: 35px;
+            background: #444;
+            border: 1px solid #666;
+            border-radius: 4px;
+            color: #ddd;
+            font-size: 12px;
+            box-sizing: border-box;
+        }
+
+        #network-status-dot {
+            width: 9px;
+            height: 9px;
+            border-radius: 50%;
+            background: #888;
+            box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.08);
+        }
+
+        #network-status.connected {
+            border-color: #2e7d32;
+            background: #253b27;
+        }
+
+        #network-status.connected #network-status-dot {
+            background: #31d158;
+            box-shadow: 0 0 8px rgba(49, 209, 88, 0.8);
+        }
+
+        #network-modal-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 5000;
+            background: rgba(0, 0, 0, 0.65);
+            align-items: center;
+            justify-content: center;
+        }
+
+        #network-modal {
+            position: relative;
+            width: min(560px, calc(100vw - 30px));
+            min-width: 320px;
+            min-height: 260px;
+            max-height: calc(100vh - 40px);
+            overflow: auto;
+            resize: both;
+            background: #242424;
+            border: 1px solid #555;
+            border-radius: 8px;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.8);
+            color: #eee;
+        }
+
+        .network-modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 14px 16px;
+            border-bottom: 1px solid #444;
+            background: #303030;
+        }
+
+        .network-modal-body {
+            display: grid;
+            gap: 14px;
+            padding: 16px;
+        }
+
+        .network-row {
+            display: grid;
+            gap: 8px;
+            padding: 12px;
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid #444;
+            border-radius: 6px;
+        }
+
+        .network-row-title {
+            font-weight: bold;
+            font-size: 14px;
+            color: #fff;
+        }
+
+        .network-note {
+            margin: 0;
+            color: #bbb;
+            font-size: 12px;
+            line-height: 1.6;
+        }
+
+        #network-room-id {
+            padding: 10px;
+            background: #111;
+            border: 1px solid #555;
+            border-radius: 4px;
+            color: #fff;
+            font-family: monospace;
+            font-size: 16px;
+            user-select: text;
+            min-height: 20px;
+        }
+
+        #network-join-id {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 10px;
+            background: #111;
+            border: 1px solid #555;
+            border-radius: 4px;
+            color: #fff;
+            font-size: 15px;
+        }
+
+        .network-actions {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .network-actions button {
+            flex: 1 1 150px;
+        }
+
+        .welcome-modal {
+            width: min(920px, 100%);
+        }
+
+        .welcome-layout {
+            display: grid;
+            grid-template-columns: minmax(0, 1.1fr) minmax(260px, 0.9fr);
+            gap: 18px;
+            align-items: stretch;
+        }
+
+        .welcome-copy {
+            display: grid;
+            align-content: start;
+            gap: 14px;
+        }
+
+        .welcome-copy h3 {
+            margin: 0;
+            color: #fff;
+            font-size: 22px;
+            line-height: 1.35;
+        }
+
+        .welcome-copy p {
+            margin: 0;
+            color: #c8cdd5;
+            font-size: 13px;
+            line-height: 1.75;
+        }
+
+        .welcome-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+
+        .welcome-actions button,
+        .welcome-actions .btn-label {
+            flex: 1 1 150px;
+        }
+
+        .welcome-checklist {
+            display: grid;
+            gap: 8px;
+            margin-top: 4px;
+        }
+
+        .welcome-check {
+            display: grid;
+            grid-template-columns: 24px 1fr;
+            gap: 8px;
+            align-items: start;
+            color: #d9dee8;
+            font-size: 13px;
+            line-height: 1.55;
+        }
+
+        .welcome-check span {
+            display: grid;
+            place-items: center;
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            background: rgba(79, 140, 255, 0.18);
+            color: #9fc0ff;
+            font-weight: 800;
+            font-size: 12px;
+        }
+
+        .welcome-visual {
+            min-height: 320px;
+            display: grid;
+            gap: 10px;
+            padding: 14px;
+            border: 1px solid #444;
+            border-radius: 8px;
+            background: #151820;
+        }
+
+        .welcome-board-row {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 14px;
+            border: 1px solid rgba(255,255,255,0.1);
+            border-radius: 8px;
+            background: rgba(255,255,255,0.04);
+            overflow: hidden;
+        }
+
+        .welcome-board-row strong {
+            min-width: 84px;
+            color: #c5cfdd;
+            font-size: 12px;
+        }
+
+        .welcome-mini-card {
+            width: 42px;
+            height: 60px;
+            border-radius: 6px;
+            background: linear-gradient(145deg, #4f8cff, #1f2a44);
+            border: 1px solid rgba(255,255,255,0.34);
+            box-shadow: 0 8px 18px rgba(0,0,0,0.35);
+            flex: 0 0 auto;
+        }
+
+        .welcome-mini-card.back {
+            background: linear-gradient(145deg, #2b303b, #11151d);
+        }
+
+        .tutorial-coach {
+            display: none;
+            position: fixed;
+            right: 18px;
+            bottom: 18px;
+            z-index: 5400;
+            width: min(360px, calc(100vw - 36px));
+            box-sizing: border-box;
+            padding: 14px;
+            color: #f6f8fb;
+            background: rgba(28, 31, 38, 0.98);
+            border: 1px solid rgba(255,255,255,0.18);
+            border-radius: 8px;
+            box-shadow: 0 18px 48px rgba(0,0,0,0.55);
+        }
+
+        .tutorial-coach.is-visible {
+            display: grid;
+            gap: 10px;
+        }
+
+        .tutorial-kicker {
+            color: #9fb4d8;
+            font-size: 11px;
+            font-weight: 800;
+            letter-spacing: 0;
+        }
+
+        .tutorial-coach h3 {
+            margin: 0;
+            font-size: 15px;
+            line-height: 1.4;
+        }
+
+        .tutorial-coach p {
+            margin: 0;
+            color: #c9d1df;
+            font-size: 13px;
+            line-height: 1.65;
+        }
+
+        .tutorial-actions {
+            display: flex;
+            gap: 8px;
+        }
+
+        .tutorial-actions button {
+            flex: 1 1 0;
+        }
+
+        .tutorial-highlight {
+            outline: 3px solid rgba(244, 190, 80, 0.95) !important;
+            outline-offset: 3px;
+            box-shadow: 0 0 0 8px rgba(244, 190, 80, 0.14), 0 18px 42px rgba(0, 0, 0, 0.5) !important;
+            position: relative;
+            z-index: 120;
+        }
+
+        .app-modal-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 5200;
+            background: rgba(0, 0, 0, 0.66);
+            align-items: center;
+            justify-content: center;
+            padding: 18px;
+            box-sizing: border-box;
+        }
+
+        .app-modal {
+            position: relative;
+            width: min(720px, 100%);
+            min-width: 320px;
+            min-height: 220px;
+            max-height: calc(100vh - 36px);
+            overflow: auto;
+            resize: both;
+            background: #242424;
+            border: 1px solid #555;
+            border-radius: 8px;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.8);
+            color: #eee;
+        }
+
+        .app-modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 14px 16px;
+            border-bottom: 1px solid #444;
+            background: #303030;
+        }
+
+        .app-modal-title {
+            margin: 0;
+            font-size: 16px;
+        }
+
+        .app-modal-body {
+            display: grid;
+            gap: 14px;
+            padding: 16px;
+        }
+
+        .help-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+            gap: 10px;
+        }
+
+        .help-card,
+        .feedback-card {
+            padding: 12px;
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid #444;
+            border-radius: 6px;
+        }
+
+        .help-card h3,
+        .feedback-card h3 {
+            margin: 0 0 8px;
+            color: #fff;
+            font-size: 14px;
+        }
+
+        .help-card p,
+        .help-card li,
+        .feedback-card p {
+            color: #c8cdd5;
+            font-size: 12px;
+            line-height: 1.6;
+        }
+
+        .help-card ul {
+            margin: 0;
+            padding-left: 18px;
+        }
+
+        .feedback-field {
+            display: grid;
+            gap: 6px;
+        }
+
+        .feedback-field label {
+            color: #c8cdd5;
+            font-size: 12px;
+            font-weight: 700;
+        }
+
+        .feedback-field input,
+        .feedback-field select,
+        .feedback-field textarea {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 10px;
+            background: #111;
+            border: 1px solid #555;
+            border-radius: 4px;
+            color: #fff;
+            font-size: 14px;
+        }
+
+        .feedback-field textarea {
+            min-height: 130px;
+            resize: vertical;
+        }
+
+        .diagnostic-list {
+            display: grid;
+            gap: 8px;
+        }
+
+        .diagnostic-item {
+            display: grid;
+            grid-template-columns: 74px 1fr;
+            gap: 10px;
+            align-items: start;
+            padding: 10px;
+            border: 1px solid #444;
+            border-radius: 6px;
+            background: rgba(255, 255, 255, 0.04);
+        }
+
+        .diagnostic-status {
+            display: inline-flex;
+            justify-content: center;
+            padding: 4px 7px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: 800;
+        }
+
+        .diagnostic-item.pass .diagnostic-status {
+            color: #c8f7db;
+            background: rgba(67, 196, 120, 0.18);
+        }
+
+        .diagnostic-item.warn .diagnostic-status {
+            color: #ffe1a3;
+            background: rgba(229, 169, 58, 0.2);
+        }
+
+        .diagnostic-item.fail .diagnostic-status {
+            color: #ffc9c9;
+            background: rgba(216, 91, 91, 0.2);
+        }
+
+        .diagnostic-name {
+            color: #fff;
+            font-size: 13px;
+            font-weight: 800;
+        }
+
+        .diagnostic-detail {
+            margin-top: 3px;
+            color: #c8cdd5;
+            font-size: 12px;
+            line-height: 1.55;
+        }
+
+        /* UI polish for pre-release testing */
+        :root {
+            --surface-0: #0f1013;
+            --surface-1: #17191f;
+            --surface-2: #20232b;
+            --surface-3: #2a2e38;
+            --line-soft: rgba(255, 255, 255, 0.1);
+            --line-strong: rgba(255, 255, 255, 0.18);
+            --text-soft: #b7beca;
+            --accent-blue: #4f8cff;
+            --accent-green: #43c478;
+            --accent-amber: #e5a93a;
+            --accent-red: #d85b5b;
+        }
+
+        body {
+            background: var(--surface-0);
+            color: #f2f4f8;
+        }
+
+        #toolbar {
+            gap: 8px;
+            padding: 8px 12px;
+            background: rgba(18, 20, 25, 0.97);
+            border-bottom: 1px solid var(--line-strong);
+            box-shadow: 0 10px 26px rgba(0, 0, 0, 0.34);
+            align-items: center;
+            position: sticky;
+        }
+
+        #toolbar::before {
+            content: none;
+            display: none;
+        }
+
+        .toolbar-brand {
+            display: grid;
+            gap: 2px;
+            min-width: 138px;
+            padding: 0 12px 0 0;
+            border-right: 1px solid var(--line-soft);
+            flex: 0 0 auto;
+        }
+
+        .brand-title {
+            color: #f7f8fb;
+            font-size: 14px;
+            font-weight: 850;
+            line-height: 1;
+        }
+
+        .brand-version {
+            color: #8f98a8;
+            font-size: 10px;
+            font-weight: 700;
+            line-height: 1;
+        }
+
+        .toolbar-group {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            height: 40px;
+            padding: 3px;
+            border: 1px solid var(--line-soft);
+            border-radius: 8px;
+            background: rgba(255, 255, 255, 0.045);
+            box-sizing: border-box;
+            flex: 0 0 auto;
+        }
+
+        .toolbar-group-primary {
+            background: rgba(79, 140, 255, 0.08);
+        }
+
+        .tools-panel {
+            display: none;
+            position: absolute;
+            top: calc(100% + 8px);
+            right: 12px;
+            z-index: 5600;
+            width: min(460px, calc(100vw - 24px));
+            padding: 12px;
+            border: 1px solid var(--line-strong);
+            border-radius: 8px;
+            background: rgba(28, 31, 38, 0.99);
+            box-shadow: 0 18px 48px rgba(0,0,0,0.52);
+            box-sizing: border-box;
+        }
+
+        .tools-panel.is-open {
+            display: grid;
+            gap: 12px;
+        }
+
+        .tools-panel-section {
+            display: grid;
+            gap: 7px;
+        }
+
+        .tools-panel-title {
+            color: #9da7b7;
+            font-size: 11px;
+            font-weight: 800;
+        }
+
+        .tools-panel-actions {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 8px;
+        }
+
+        button,
+        .btn-label {
+            min-height: 36px;
+            padding: 8px 12px;
+            background: #2a2e38;
+            border: 1px solid var(--line-soft);
+            border-radius: 6px;
+            color: #f7f8fb;
+            font-weight: 650;
+            line-height: 1;
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+        }
+
+        button:hover,
+        .btn-label:hover {
+            background: #343946;
+            border-color: rgba(255, 255, 255, 0.24);
+        }
+
+        .btn-primary {
+            background: #2458b8;
+            border-color: rgba(122, 166, 255, 0.5);
+        }
+
+        .btn-primary:hover {
+            background: #306bd8;
+        }
+
+        .btn-success {
+            background: #23623c;
+            border-color: rgba(92, 215, 136, 0.44);
+        }
+
+        .btn-success:hover {
+            background: #2e794b;
+        }
+
+        .btn-danger {
+            background: #793333;
+            border-color: rgba(255, 132, 132, 0.35);
+        }
+
+        .btn-danger:hover {
+            background: #934040;
+        }
+
+        .btn-warning {
+            background: #7a5419;
+            border-color: rgba(255, 197, 93, 0.4);
+        }
+
+        .btn-warning:hover {
+            background: #946922;
+        }
+
+        .btn-purple {
+            background: #59418f;
+            border-color: rgba(178, 151, 255, 0.42);
+        }
+
+        .btn-purple:hover {
+            background: #694da8;
+        }
+
+        #toolbar button,
+        #toolbar .btn-label {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex: 0 0 auto;
+            height: 36px;
+            min-height: 36px;
+            box-sizing: border-box;
+            padding: 0 12px;
+            gap: 6px;
+            font-size: 13px;
+            line-height: 1;
+            white-space: nowrap;
+            vertical-align: middle;
+        }
+
+        #toolbar .btn-compact {
+            padding-inline: 10px;
+        }
+
+        #toolbar .btn-label {
+            position: relative;
+        }
+
+        #toolbar .btn-log {
+            background: #6a3d38;
+            border-color: rgba(255, 154, 128, 0.32);
+        }
+
+        #toolbar .btn-log:hover {
+            background: #7a4943;
+        }
+
+        #scale-control {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex: 0 0 auto;
+            gap: 7px;
+            height: 36px;
+            min-height: 36px;
+            padding: 0 10px;
+            box-sizing: border-box;
+            border-radius: 999px !important;
+            white-space: nowrap;
+            border: 1px solid var(--line-soft) !important;
+            background: #242832 !important;
+        }
+
+        #scale-control .scale-label {
+            font-size: 12px;
+            line-height: 1;
+            font-weight: 700;
+            color: var(--text-soft);
+        }
+
+        #card-scale-slider {
+            width: 78px;
+            height: 18px;
+            cursor: pointer;
+        }
+
+        input[type="range"] {
+            accent-color: var(--accent-blue);
+        }
+
+        #network-status {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            height: 36px;
+            min-height: 34px;
+            box-sizing: border-box;
+            background: #222631;
+            border-color: var(--line-soft);
+            border-radius: 999px;
+            color: var(--text-soft);
+            font-weight: 650;
+            line-height: 1;
+            white-space: nowrap;
+        }
+
+        #game-summary {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex: 0 0 auto;
+            gap: 6px;
+            height: 36px;
+            min-height: 36px;
+            padding: 0 8px;
+            background: #20242d;
+            border: 1px solid var(--line-soft);
+            border-radius: 999px;
+            color: var(--text-soft);
+            font-size: 12px;
+            font-weight: 700;
+            box-sizing: border-box;
+            line-height: 1;
+        }
+
+        #game-summary span {
+            padding: 3px 7px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.06);
+            white-space: nowrap;
+        }
+
+        @media (max-width: 900px) {
+            .toolbar-brand {
+                min-width: 120px;
+            }
+
+            .toolbar-group {
+                height: auto;
+                min-height: 40px;
+                flex-wrap: wrap;
+            }
+
+            #scale-control {
+                order: 20;
+            }
+
+            #network-status,
+            #game-summary {
+                order: 21;
+            }
+
+            .welcome-layout {
+                grid-template-columns: 1fr;
+            }
+
+            .welcome-visual {
+                min-height: 240px;
+            }
+
+            .tools-panel-actions {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        #field-top,
+        #field-middle,
+        #field-bottom {
+            position: relative;
+            padding: 40px 14px 14px;
+            gap: 12px;
+            scrollbar-color: #4b5564 transparent;
+        }
+
+        #field-top::before,
+        #field-middle::before,
+        #field-bottom::before {
+            position: absolute;
+            top: 10px;
+            left: 14px;
+            z-index: 2;
+            padding: 4px 9px;
+            border: 1px solid var(--line-soft);
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.06);
+            color: var(--text-soft);
+            font-size: 12px;
+            font-weight: 750;
+            pointer-events: none;
+        }
+
+        #field-top::before {
+            content: "相手公開盤面";
+        }
+
+        #field-middle::before {
+            content: "自分公開盤面";
+        }
+
+        #field-bottom::before {
+            content: "手札";
+        }
+
+        #field-top {
+            background: #111418;
+        }
+
+        #field-middle {
+            background: #0f1013;
+        }
+
+        #field-bottom {
+            background: #17161c;
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), inset 0 10px 24px rgba(0, 0, 0, 0.28);
+        }
+
+        .resizer {
+            height: 8px;
+            background: #222631;
+            border-top: 1px solid rgba(255, 255, 255, 0.05);
+            border-bottom: 1px solid rgba(0, 0, 0, 0.4);
+        }
+
+        .zone {
+            min-width: 170px;
+            background: rgba(255, 255, 255, 0.055);
+            border: 1px solid var(--line-soft);
+            border-radius: 8px;
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 20px rgba(0, 0, 0, 0.18);
+        }
+
+        .zone:hover {
+            border-color: rgba(255, 255, 255, 0.22);
+            background: rgba(255, 255, 255, 0.075);
+        }
+
+        .zone-header {
+            margin-bottom: 8px;
+            border-bottom: 1px solid var(--line-soft);
+        }
+
+        .zone-title {
+            color: #d8dee8;
+            font-size: 12px;
+        }
+
+        .zone-drag-handle {
+            color: #9aa4b2;
+            border-radius: 4px;
+        }
+
+        .zone-drag-handle:hover {
+            background: rgba(255, 255, 255, 0.08);
+            color: #fff;
+        }
+
+        .zone-cards {
+            gap: 9px;
+        }
+
+        .remote-zone {
+            border-color: rgba(99, 126, 153, 0.55);
+            background: rgba(58, 78, 98, 0.18);
+        }
+
+        .remote-empty {
+            min-width: 160px;
+            align-self: stretch;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #8f98a6;
+            background: rgba(255, 255, 255, 0.035);
+            border-color: rgba(255, 255, 255, 0.11);
+        }
+
+        .card {
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 8px 18px rgba(0, 0, 0, 0.38);
+        }
+
+        .card:not(.selected):hover {
+            filter: brightness(1.08);
+        }
+
+        .card.selected {
+            outline: 3px solid var(--accent-amber);
+            box-shadow: 0 0 0 2px rgba(229, 169, 58, 0.18), 0 12px 22px rgba(0, 0, 0, 0.45);
+        }
+
+        .zone-count-badge,
+        .badge-under,
+        .badge-top,
+        .facedown-badge,
+        .order-badge {
+            box-shadow: 0 3px 8px rgba(0, 0, 0, 0.45);
+        }
+
+        #context-menu,
+        #modal-overlay,
+        #log-modal-overlay,
+        #network-modal,
+        .app-modal {
+            border-color: var(--line-strong);
+            background: rgba(28, 31, 38, 0.98);
+            box-shadow: 0 18px 50px rgba(0, 0, 0, 0.54);
+        }
+
+        .menu-item {
+            color: #eff2f7;
+        }
+
+        .menu-item:hover {
+            background: #2f65d0;
+        }
+
+        .menu-group {
+            color: #9ea7b5;
+            background: rgba(255, 255, 255, 0.04);
+        }
+
+        .modal-card-list {
+            background: rgba(0, 0, 0, 0.22);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+
+        #log-modal-header,
+        #modal-header-bar,
+        .network-modal-header,
+        .app-modal-header {
+            background: rgba(255, 255, 255, 0.06);
+            border-bottom-color: var(--line-soft);
+        }
+
+        .help-card,
+        .feedback-card {
+            border-color: var(--line-soft);
+            background: rgba(255, 255, 255, 0.045);
+        }
+
+        .feedback-field input,
+        .feedback-field select,
+        .feedback-field textarea {
+            border-color: var(--line-soft);
+            background: #12151a;
+            color: #f3f5f8;
+        }
+
+        .log-entry {
+            border-bottom-color: rgba(255, 255, 255, 0.08);
+        }
+    </style>
+</head>
+
+<body class="solo-mode">
+
+    <div id="toolbar">
+        <div class="toolbar-brand">
+            <span class="brand-title">TCG Workspace</span>
+            <span class="brand-version">v0.1.0-pre</span>
+        </div>
+        <div class="toolbar-group toolbar-group-primary">
+            <button onclick="startGuidedTutorial()" class="btn-primary" title="サンプルカードを読み込み、基本操作を順番に案内します">チュートリアル</button>
+            <button onclick="loadSampleDeck()" class="btn-success" title="テスト用のサンプルカードで盤面を作ります">サンプルで開始</button>
+            <label class="btn-label">画像読込 <input type="file" id="loader" multiple accept="image/*" title="メイン山札用の画像"></label>
+            <button onclick="initGame()" title="読み込んだ画像から山札を作成し、盤面を初期化します">山札作成</button>
+        </div>
+        <div class="toolbar-group">
+            <button onclick="downloadWorkspaceState()" title="現在の盤面をJSONファイルとして保存します">保存</button>
+            <button onclick="openNetworkModal()" class="btn-primary">ネット対戦</button>
+            <button onclick="openHelpModal()">ヘルプ</button>
+            <button id="more-tools-button" class="btn-compact" onclick="toggleToolsPanel()" aria-expanded="false">その他</button>
+        </div>
+        <div id="scale-control">
+            <span class="scale-label">カード比率</span>
+            <input type="range" id="card-scale-slider" min="0.4" max="3" step="0.1" value="1" oninput="updateCardScale(this.value)" title="カードサイズの調整">
+        </div>
+        <div id="network-status" title="ネット対戦の接続状態">
+            <span id="network-status-dot"></span>
+            <span id="network-status-text">未接続</span>
+        </div>
+        <div id="game-summary" title="現在の主要エリア枚数">
+            <span id="summary-deck">山札 0</span>
+            <span id="summary-hand">手札 0</span>
+            <span id="summary-grave">捨て札 0</span>
+        </div>
+        <div id="more-tools-panel" class="tools-panel" aria-label="その他の操作">
+            <div class="tools-panel-section">
+                <div class="tools-panel-title">追加読み込み</div>
+                <div class="tools-panel-actions">
+                    <label class="btn-label btn-purple">EX読込 <input type="file" id="loader-extra" multiple accept="image/*" title="ゲーム開始時に表向きで公開されるカード群"></label>
+                    <label class="btn-label" style="background:#17a2b8;">第2読込 <input type="file" id="loader-deck2" multiple accept="image/*" title="第2山札用の画像"></label>
+                    <label class="btn-label">盤面読込 <input type="file" id="state-loader" accept="application/json,.json" title="保存した盤面JSONを読み込み"></label>
+                    <button onclick="openDiagnosticModal(); closeToolsPanel()">動作診断</button>
+                    <button onclick="openFeedbackModal(); closeToolsPanel()">不具合報告</button>
+                </div>
+            </div>
+            <div class="tools-panel-section">
+                <div class="tools-panel-title">対戦中の操作</div>
+                <div class="tools-panel-actions">
+                    <button onclick="addZone(); closeToolsPanel()" class="btn-success">＋ エリア追加</button>
+                    <button onclick="toggleLogModal(); closeToolsPanel()" class="btn-log" title="対戦ログを開く/閉じる">ログ表示</button>
+                    <button onclick="clearSelection(); closeToolsPanel()" class="btn-danger">選択解除</button>
+                    <button onclick="undo(); closeToolsPanel()" class="btn-warning" title="直前の操作を戻します">↩ 戻る</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="field">
+        <div id="field-top"></div>
+        <div class="resizer" id="resizer-1"></div>
+        <div id="field-middle"></div>
+        <div class="resizer" id="resizer-2"></div>
+        <div id="field-bottom"></div>
+    </div>
+    <div id="context-menu"></div>
+
+    <div id="modal-overlay">
+        <div id="modal-container">
+            <div id="modal-header-bar">
+                <h2 class="modal-title" id="modal-title" style="margin:0; font-size:15px;">確認画面</h2>
+                <button id="modal-close-x" onclick="closeModal()" title="閉じる">✕</button>
+            </div>
+            <div class="modal-buttons" id="modal-buttons"></div>
+            <div id="modal-content" class="modal-card-list"></div>
+
+            <div id="modal-wait-wrapper" style="width: 100%; display: none;">
+                <div id="modal-divider" class="modal-divider-line"></div>
+                <div id="modal-subtitle" class="modal-subtitle">▼ 一時待機エリア (ドラッグ＆ドロップ可能) ▼</div>
+                <div id="modal-wait-content" class="modal-card-list"></div>
+            </div>
+
+            <!-- 盤面エリアへのD&Dドロップゾーン -->
+            <div id="modal-divider2" class="modal-divider-line" style="display:none;"></div>
+            <div id="modal-field-zones" style="display:none; width:100%;"></div>
+        </div>
+    </div>
+
+    <div id="preview-overlay">
+        <div id="preview-popup">
+            <div id="preview-popup-header">
+                <button id="preview-close-btn" onclick="closePreview()" title="閉じる">✕</button>
+            </div>
+            <img id="preview-img" src="" alt="preview">
+        </div>
+    </div>
+
+    <div id="dialog-overlay">
+        <div id="dialog-box">
+            <h3 style="margin-top:0; color:#fff; text-align:center; font-size:16px; line-height:1.5;" id="dialog-msg">
+            </h3>
+            <div style="display:flex; gap:15px; margin-top:25px;">
+                <button id="dialog-btn-a" class="btn-dialog btn-dialog-a">A</button>
+                <button id="dialog-btn-b" class="btn-dialog btn-dialog-b">B</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="log-modal-overlay">
+        <div id="log-modal-header">
+            <h3 style="margin:0; font-size:14px; color:white;">対戦ログ</h3>
+            <button onclick="toggleLogModal()" style="background:transparent;border:none;color:#fff;cursor:pointer;font-size:16px;">✕</button>
+        </div>
+        <div id="log-container"></div>
+    </div>
+
+    <div id="network-modal-overlay">
+        <div id="network-modal">
+            <div class="network-modal-header">
+                <h2 style="margin:0; font-size:16px;">ネット対戦</h2>
+                <button onclick="closeNetworkModal()" style="background:transparent;border:none;color:#fff;cursor:pointer;font-size:18px;">✕</button>
+            </div>
+            <div class="network-modal-body">
+                <div class="network-row">
+                    <div class="network-row-title">部屋を作る</div>
+                    <p class="network-note">部屋IDを相手に伝えると、接続後に公開盤面だけが相手へ同期されます。</p>
+                    <div id="network-room-id">未作成</div>
+                    <div class="network-actions">
+                        <button onclick="createNetworkRoom()" class="btn-primary">部屋を作成</button>
+                        <button onclick="copyNetworkRoomId()">IDをコピー</button>
+                    </div>
+                </div>
+                <div class="network-row">
+                    <div class="network-row-title">部屋に参加</div>
+                    <input id="network-join-id" type="text" placeholder="相手から受け取った部屋ID">
+                    <div class="network-actions">
+                        <button onclick="joinNetworkRoom()" class="btn-success">参加する</button>
+                    </div>
+                </div>
+                <div class="network-row">
+                    <div class="network-row-title">接続状態</div>
+                    <p class="network-note" id="network-message">未接続です。</p>
+                    <div class="network-actions">
+                        <button onclick="sendNetworkState(true)">公開盤面を再送</button>
+                        <button onclick="disconnectNetwork()" class="btn-danger">切断</button>
+                    </div>
+                    <p class="network-note">手札と山札の中身、裏向きカードの画像は相手へ送らず、枚数と伏せ状態だけを表示します。</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="welcome-modal-overlay" class="app-modal-overlay">
+        <div class="app-modal welcome-modal">
+            <div class="app-modal-header">
+                <h2 class="app-modal-title">はじめて使う前に</h2>
+                <button onclick="closeWelcomeModal(true)" style="background:transparent;border:none;color:#fff;cursor:pointer;font-size:18px;">✕</button>
+            </div>
+            <div class="app-modal-body">
+                <div class="welcome-layout">
+                    <div class="welcome-copy">
+                        <h3>まずはサンプルで、1分だけ操作を試してください。</h3>
+                        <p>初見の人が迷いやすい「何から始めるか」をここにまとめました。カード画像を用意しなくても、サンプルカードで移動、ドロー、保存、ネット対戦の入口まで確認できます。</p>
+                        <div class="welcome-actions">
+                            <button onclick="startGuidedTutorial()" class="btn-primary">チュートリアル開始</button>
+                            <button onclick="loadSampleDeckFromWelcome()" class="btn-success">サンプルだけ読み込む</button>
+                            <button onclick="beginWithOwnImages()">自分の画像で始める</button>
+                        </div>
+                        <div class="welcome-checklist">
+                            <div class="welcome-check"><span>1</span><div>サンプルカードを読み込む</div></div>
+                            <div class="welcome-check"><span>2</span><div>カードをドラッグして手札やプレイエリアへ移動する</div></div>
+                            <div class="welcome-check"><span>3</span><div>右クリックでドロー、表裏、向き、メモを試す</div></div>
+                            <div class="welcome-check"><span>4</span><div>必要なら保存、ネット対戦、不具合報告へ進む</div></div>
+                        </div>
+                    </div>
+                    <div class="welcome-visual" aria-hidden="true">
+                        <div class="welcome-board-row">
+                            <strong>相手公開</strong>
+                            <div class="welcome-mini-card back"></div>
+                            <div class="welcome-mini-card"></div>
+                        </div>
+                        <div class="welcome-board-row">
+                            <strong>自分公開</strong>
+                            <div class="welcome-mini-card back"></div>
+                            <div class="welcome-mini-card"></div>
+                            <div class="welcome-mini-card"></div>
+                        </div>
+                        <div class="welcome-board-row">
+                            <strong>手札</strong>
+                            <div class="welcome-mini-card"></div>
+                            <div class="welcome-mini-card"></div>
+                            <div class="welcome-mini-card"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="help-modal-overlay" class="app-modal-overlay">
+        <div class="app-modal">
+            <div class="app-modal-header">
+                <h2 class="app-modal-title">はじめての使い方</h2>
+                <button onclick="closeHelpModal()" style="background:transparent;border:none;color:#fff;cursor:pointer;font-size:18px;">✕</button>
+            </div>
+            <div class="app-modal-body">
+                <div class="help-grid">
+                    <section class="help-card">
+                        <h3>1. まず試す</h3>
+                        <ul>
+                            <li><b>サンプルで開始</b> でテスト用カードを読み込みます。</li>
+                            <li>自分のカード画像を使う場合は <b>画像読込</b> を使います。</li>
+                            <li><b>山札作成</b> で山札をシャッフルして作ります。</li>
+                        </ul>
+                    </section>
+                    <section class="help-card">
+                        <h3>2. カード操作</h3>
+                        <ul>
+                            <li>カードはドラッグで移動できます。</li>
+                            <li>クリックで選択、複数選択もできます。</li>
+                            <li>右クリックで表裏、向き、メモ、重ねる操作を開きます。</li>
+                        </ul>
+                    </section>
+                    <section class="help-card">
+                        <h3>3. 山札操作</h3>
+                        <ul>
+                            <li>山札を右クリックすると、シャッフル、ドロー、サーチ、上から確認ができます。</li>
+                            <li>山札と手札の枚数は上部のサマリーで確認できます。</li>
+                        </ul>
+                    </section>
+                    <section class="help-card">
+                        <h3>4. ネット対戦</h3>
+                        <ul>
+                            <li>ホストは <b>ネット対戦</b> から部屋を作ります。</li>
+                            <li>相手は部屋IDを入力して参加します。</li>
+                            <li>手札、山札の中身、裏向きカード画像は相手へ送られません。</li>
+                        </ul>
+                    </section>
+                    <section class="help-card">
+                        <h3>5. 保存と報告</h3>
+                        <ul>
+                            <li><b>盤面保存</b> で対戦状態をJSON保存できます。</li>
+                            <li>困ったら <b>不具合報告</b> から報告メモを出力してください。</li>
+                        </ul>
+                    </section>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="feedback-modal-overlay" class="app-modal-overlay">
+        <div class="app-modal">
+            <div class="app-modal-header">
+                <h2 class="app-modal-title">不具合・要望を報告</h2>
+                <button onclick="closeFeedbackModal()" style="background:transparent;border:none;color:#fff;cursor:pointer;font-size:18px;">✕</button>
+            </div>
+            <div class="app-modal-body">
+                <section class="feedback-card">
+                    <h3>報告内容</h3>
+                    <p>入力内容と現在のブラウザ情報、主要エリア枚数、動作診断、直近エラー、直近ログをまとめたテキストファイルを出力します。</p>
+                    <div class="feedback-field">
+                        <label for="feedback-type">種類</label>
+                        <select id="feedback-type">
+                            <option value="不具合">不具合</option>
+                            <option value="要望">要望</option>
+                            <option value="操作で迷った">操作で迷った</option>
+                            <option value="通信トラブル">通信トラブル</option>
+                        </select>
+                    </div>
+                    <div class="feedback-field">
+                        <label for="feedback-detail">内容</label>
+                        <textarea id="feedback-detail" placeholder="何をして、何が起きて、どうなると思っていたかを書いてください。"></textarea>
+                    </div>
+                    <div class="feedback-field">
+                        <label for="feedback-contact">連絡先または名前（任意）</label>
+                        <input id="feedback-contact" type="text" placeholder="例: Discord名、メール、ニックネーム">
+                    </div>
+                    <div class="network-actions">
+                        <button onclick="downloadFeedbackReport()" class="btn-primary">報告メモを出力</button>
+                        <button onclick="closeFeedbackModal()">閉じる</button>
+                    </div>
+                </section>
+            </div>
+        </div>
+    </div>
+
+    <div id="memo-modal-overlay" class="app-modal-overlay">
+        <div class="app-modal" style="width:min(460px,100%);">
+            <div class="app-modal-header">
+                <h2 id="memo-modal-title" class="app-modal-title">カウント＆メモ</h2>
+                <button onclick="closeMemoModal()" style="background:transparent;border:none;color:#fff;cursor:pointer;font-size:18px;">✕</button>
+            </div>
+            <div class="app-modal-body">
+                <section class="feedback-card">
+                    <h3>カードに表示するメモ</h3>
+                    <p>数値や短い文字を入れると、カード右上にバッジとして表示されます。空欄で保存すると削除されます。</p>
+                    <div class="feedback-field">
+                        <label for="memo-input">カウント・メモ</label>
+                        <input id="memo-input" type="text" placeholder="例: +2、毒、3、行動済み">
+                    </div>
+                    <div class="network-actions">
+                        <button onclick="saveMemoModal()" class="btn-primary">保存</button>
+                        <button onclick="clearMemoModal()" class="btn-danger">削除</button>
+                        <button onclick="closeMemoModal()">閉じる</button>
+                    </div>
+                </section>
+            </div>
+        </div>
+    </div>
+
+    <div id="diagnostic-modal-overlay" class="app-modal-overlay">
+        <div class="app-modal">
+            <div class="app-modal-header">
+                <h2 class="app-modal-title">動作診断</h2>
+                <button onclick="closeDiagnosticModal()" style="background:transparent;border:none;color:#fff;cursor:pointer;font-size:18px;">✕</button>
+            </div>
+            <div class="app-modal-body">
+                <section class="feedback-card">
+                    <h3>機能チェック</h3>
+                    <p>主要な画面部品、保存機能、サンプルデッキ、通信ライブラリ、直近エラーを確認します。テスターから不具合報告をもらう時は、この診断レポートも一緒に出してもらうと切り分けが早くなります。</p>
+                    <div class="network-actions">
+                        <button onclick="runAndRenderDiagnostics()" class="btn-primary">診断を実行</button>
+                        <button onclick="downloadDiagnosticReport()">診断レポートを出力</button>
+                        <button onclick="closeDiagnosticModal()">閉じる</button>
+                    </div>
+                    <div id="diagnostic-results" class="diagnostic-list">
+                        <div class="diagnostic-item warn">
+                            <span class="diagnostic-status">未実行</span>
+                            <div>
+                                <div class="diagnostic-name">まだ診断していません</div>
+                                <div class="diagnostic-detail">「診断を実行」を押してください。</div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </div>
+    </div>
+
+    <div id="tutorial-coach" class="tutorial-coach" aria-live="polite">
+        <div id="tutorial-step-count" class="tutorial-kicker">STEP 1 / 5</div>
+        <h3 id="tutorial-title">チュートリアル</h3>
+        <p id="tutorial-text">サンプルカードで基本操作を確認します。</p>
+        <div class="tutorial-actions">
+            <button onclick="nextTutorialStep()" class="btn-primary">次へ</button>
+            <button onclick="endTutorial()">終了</button>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <script>
+        const APP_VERSION = 'v0.1.0-pre';
+        const FIRST_RUN_KEY = `tcg-workspace-first-run-${APP_VERSION}`;
+        let cardIdCounter = 1;
+        let pool = [];
+        let poolExtra = [];
+        let poolDeck2 = [];
+        let selectedCardIds = [];
+        let modalWaitCards = [];
+        let remoteZones = [];
+        let remoteLastUpdatedAt = null;
+        let stateHistory = [];
+        let actionLogs = []; // ログ保持用配列
+        let networkPeer = null;
+        let networkConnections = new Map();
+        let networkRoomId = "";
+        let isApplyingRemoteState = false;
+        let networkSyncTimer = null;
+        let networkClientId = "client-" + Math.random().toString(36).slice(2, 10);
+        let networkMessageSeq = 0;
+        let networkRemoteSeq = {};
+        let tutorialStepIndex = 0;
+        let diagnosticEvents = [];
+        let lastDiagnosticResults = [];
+        const tutorialSteps = [
+            {
+                selector: '#toolbar',
+                title: '最初は上の4つだけ見ればOKです',
+                text: 'チュートリアル、サンプルで開始、画像読込、山札作成だけを最初の操作として残しました。細かい機能は右側の「その他」に入っています。'
+            },
+            {
+                selector: '#field-middle',
+                title: '自分の公開盤面です',
+                text: 'ここに山札、捨て札、プレイエリアが並びます。カードはドラッグで移動できます。山札は右クリックでドローやシャッフルができます。'
+            },
+            {
+                selector: '#field-middle',
+                title: '右クリックで細かい操作を開きます',
+                text: 'カードを右クリックすると、表裏切り替え、向き変更、カウント＆メモ、重ねる操作が使えます。山札や捨て札を右クリックすると、ドロー、シャッフル、サーチが使えます。'
+            },
+            {
+                selector: '#field-bottom',
+                title: '手札は下段にあります',
+                text: '手札のカードは下にまとまります。ネット対戦時、手札画像は相手へ送られません。'
+            },
+            {
+                selector: '#more-tools-button',
+                title: '迷ったら「その他」を開きます',
+                text: 'EX読込、第2山札、盤面読込、ログ、戻る、不具合報告などはここにまとめました。普段使わない操作で画面を埋めないためです。'
+            },
+            {
+                selector: '#network-status',
+                title: 'ネット対戦は状態を見ながら使います',
+                text: 'ネット対戦ボタンで部屋を作るか参加します。接続状態はここに表示されます。公開盤面だけが相手に同期されます。'
+            }
+        ];
+        let memoEditTargetIds = [];
+
+        function addLog(msg) {
+            const now = new Date();
+            const timeStr = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}:${now.getSeconds().toString().padStart(2, '0')}`;
+            actionLogs.push({ time: timeStr, msg: msg });
+
+            renderLogs();
+        }
+
+        function recordDiagnosticEvent(type, message, detail = '') {
+            const event = {
+                time: new Date().toISOString(),
+                type,
+                message: String(message || ''),
+                detail: String(detail || '')
+            };
+            diagnosticEvents.push(event);
+            if (diagnosticEvents.length > 80) diagnosticEvents = diagnosticEvents.slice(-80);
+        }
+
+        window.addEventListener('error', e => {
+            recordDiagnosticEvent('error', e.message, `${e.filename || 'unknown'}:${e.lineno || 0}:${e.colno || 0}`);
+        });
+
+        window.addEventListener('unhandledrejection', e => {
+            const reason = e.reason && (e.reason.stack || e.reason.message || e.reason);
+            recordDiagnosticEvent('promise', reason || 'Unhandled promise rejection');
+        });
+
+        function renderLogs() {
+            const container = document.getElementById('log-container');
+            if (container) {
+                container.innerHTML = '';
+                actionLogs.forEach(log => {
+                    const el = document.createElement('div');
+                    el.className = 'log-entry';
+
+                    const time = document.createElement('span');
+                    time.className = 'log-time';
+                    time.textContent = `[${log.time}]`;
+
+                    const text = document.createElement('span');
+                    text.textContent = ` ${log.msg}`;
+
+                    el.appendChild(time);
+                    el.appendChild(text);
+                    container.appendChild(el);
+                });
+                container.scrollTop = container.scrollHeight;
+            }
+        }
+
+        function mergeActionLogs(incomingLogs) {
+            if (!Array.isArray(incomingLogs)) return;
+            const seen = new Set(actionLogs.map(log => `${log.time}|${log.msg}`));
+            incomingLogs.forEach(log => {
+                if (!log || typeof log.msg !== 'string') return;
+                const normalized = {
+                    time: typeof log.time === 'string' ? log.time : '--:--:--',
+                    msg: log.msg
+                };
+                const key = `${normalized.time}|${normalized.msg}`;
+                if (!seen.has(key)) {
+                    seen.add(key);
+                    actionLogs.push(normalized);
+                }
+            });
+            if (actionLogs.length > 300) actionLogs = actionLogs.slice(actionLogs.length - 300);
+            renderLogs();
+        }
+
+        function updateGameSummary() {
+            const deckZone = zones.find(z => z.id === 'deck') || zones.find(z => z.type === 'deck' && z.isFixed);
+            const handZone = zones.find(z => z.id === 'hand');
+            const graveZone = zones.find(z => z.id === 'grave') || zones.find(z => z.type === 'grave');
+            const setText = (id, label, count) => {
+                const el = document.getElementById(id);
+                if (el) el.textContent = `${label} ${count || 0}`;
+            };
+            setText('summary-deck', '山札', deckZone ? deckZone.cards.length : 0);
+            setText('summary-hand', '手札', handZone ? handZone.cards.length : 0);
+            setText('summary-grave', '捨て札', graveZone ? graveZone.cards.length : 0);
+        }
+
+        function toggleLogModal() {
+            const overlay = document.getElementById('log-modal-overlay');
+            if (overlay.style.display === 'flex') {
+                overlay.style.display = 'none';
+            } else {
+                overlay.style.display = 'flex';
+                const container = document.getElementById('log-container');
+                container.scrollTop = container.scrollHeight;
+            }
+        }
+
+        function setupLogModalDrag() {
+            const el = document.getElementById('log-modal-overlay');
+            const handle = document.getElementById('log-modal-header-handle') || el.querySelector('#log-modal-header');
+            
+            let startX, startY, origLeft, origTop;
+            const onMouseMove = (e) => {
+                const nx = origLeft + (e.clientX - startX);
+                const ny = origTop + (e.clientY - startY);
+                el.style.left = Math.max(0, Math.min(window.innerWidth - el.offsetWidth, nx)) + 'px';
+                el.style.top = Math.max(0, Math.min(window.innerHeight - el.offsetHeight, ny)) + 'px';
+            };
+            const onMouseUp = () => {
+                document.removeEventListener('mousemove', onMouseMove);
+                document.removeEventListener('mouseup', onMouseUp);
+                handle.style.cursor = 'grab';
+            };
+            handle.addEventListener('mousedown', (e) => {
+                if (e.target.tagName === 'BUTTON') return;
+                startX = e.clientX; startY = e.clientY;
+                origLeft = parseInt(el.style.left) || 20;
+                origTop = parseInt(el.style.top) || 60;
+                handle.style.cursor = 'grabbing';
+                document.addEventListener('mousemove', onMouseMove);
+                document.addEventListener('mouseup', onMouseUp);
+            });
+            el.style.left = '20px';
+            el.style.top = '60px'; // default
+        }
+        // Load時に設定
+        document.addEventListener('DOMContentLoaded', setupLogModalDrag);
+        document.addEventListener('DOMContentLoaded', () => {
+            setTimeout(() => openWelcomeModal(false), 250);
+            document.querySelectorAll('input[type="file"]').forEach(input => {
+                input.addEventListener('change', closeToolsPanel);
+            });
+            const memoInput = document.getElementById('memo-input');
+            if (memoInput) {
+                memoInput.addEventListener('keydown', e => {
+                    if (e.key === 'Enter') saveMemoModal();
+                    if (e.key === 'Escape') closeMemoModal();
+                });
+            }
+        });
+
+        function toHalfWidth(str) {
+            if(!str) return "";
+            return str.replace(/[Ａ-Ｚａ-ｚ０-９]/g, function(s) {
+                return String.fromCharCode(s.charCodeAt(0) - 0xFEE0);
+            });
+        }
+
+        // 手札マスク用フラグ
+        let isHandMasked = false;
+
+        let zones = [
+            { id: 'deck', name: '山札', type: 'deck', isFixed: true, cards: [] },
+            { id: 'hand', name: '手札', type: 'normal', isFixed: true, cards: [] },
+            { id: 'grave', name: '捨て札', type: 'grave', isFixed: true, cards: [] },
+            { id: 'play', name: 'プレイエリア', type: 'normal', isFixed: true, cards: [] },
+            { id: 'wait', name: '待機エリア', type: 'normal', isFixed: true, cards: [] }
+        ];
+
+        const field = document.getElementById('field');
+        const menu = document.getElementById('context-menu');
+        const modalOverlay = document.getElementById('modal-overlay');
+        const modalContent = document.getElementById('modal-content');
+        const modalWaitContent = document.getElementById('modal-wait-content');
+        const modalWaitWrapper = document.getElementById('modal-wait-wrapper');
+        const modalTitle = document.getElementById('modal-title');
+        const modalButtons = document.getElementById('modal-buttons');
+
+        function hasSeenFirstRunGuide() {
+            try {
+                return localStorage.getItem(FIRST_RUN_KEY) === 'seen';
+            } catch (e) {
+                return false;
+            }
+        }
+
+        function markFirstRunGuideSeen() {
+            try {
+                localStorage.setItem(FIRST_RUN_KEY, 'seen');
+            } catch (e) {}
+        }
+
+        function openWelcomeModal(force = false) {
+            if (!force && hasSeenFirstRunGuide()) return;
+            const overlay = document.getElementById('welcome-modal-overlay');
+            if (overlay) overlay.style.display = 'flex';
+        }
+
+        function closeWelcomeModal(markSeen = true) {
+            const overlay = document.getElementById('welcome-modal-overlay');
+            if (overlay) overlay.style.display = 'none';
+            if (markSeen) markFirstRunGuideSeen();
+        }
+
+        function loadSampleDeckFromWelcome() {
+            closeWelcomeModal(true);
+            loadSampleDeck({ skipConfirm: true });
+        }
+
+        function beginWithOwnImages() {
+            closeWelcomeModal(true);
+            const loader = document.getElementById('loader');
+            if (loader) loader.click();
+        }
+
+        function toggleToolsPanel() {
+            const panel = document.getElementById('more-tools-panel');
+            const button = document.getElementById('more-tools-button');
+            if (!panel) return;
+            const isOpen = panel.classList.toggle('is-open');
+            if (button) button.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+        }
+
+        function closeToolsPanel() {
+            const panel = document.getElementById('more-tools-panel');
+            const button = document.getElementById('more-tools-button');
+            if (panel) panel.classList.remove('is-open');
+            if (button) button.setAttribute('aria-expanded', 'false');
+        }
+
+        function clearTutorialHighlights() {
+            document.querySelectorAll('.tutorial-highlight').forEach(el => el.classList.remove('tutorial-highlight'));
+        }
+
+        function showTutorialStep() {
+            const coach = document.getElementById('tutorial-coach');
+            const stepCount = document.getElementById('tutorial-step-count');
+            const title = document.getElementById('tutorial-title');
+            const text = document.getElementById('tutorial-text');
+            const step = tutorialSteps[tutorialStepIndex];
+            if (!coach || !step) return;
+
+            clearTutorialHighlights();
+            const target = document.querySelector(step.selector);
+            if (target) {
+                target.classList.add('tutorial-highlight');
+                target.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+            }
+
+            stepCount.textContent = `STEP ${tutorialStepIndex + 1} / ${tutorialSteps.length}`;
+            title.textContent = step.title;
+            text.textContent = step.text;
+            coach.classList.add('is-visible');
+        }
+
+        function startGuidedTutorial() {
+            closeWelcomeModal(true);
+            closeToolsPanel();
+            loadSampleDeck({ skipConfirm: true });
+            tutorialStepIndex = 0;
+            setTimeout(showTutorialStep, 80);
+        }
+
+        function nextTutorialStep() {
+            if (tutorialStepIndex >= tutorialSteps.length - 1) {
+                endTutorial();
+                return;
+            }
+            tutorialStepIndex += 1;
+            showTutorialStep();
+        }
+
+        function endTutorial() {
+            const coach = document.getElementById('tutorial-coach');
+            if (coach) coach.classList.remove('is-visible');
+            clearTutorialHighlights();
+            markFirstRunGuideSeen();
+        }
+
+        function openHelpModal() {
+            document.getElementById('help-modal-overlay').style.display = 'flex';
+        }
+
+        function closeHelpModal() {
+            document.getElementById('help-modal-overlay').style.display = 'none';
+        }
+
+        function openFeedbackModal() {
+            document.getElementById('feedback-modal-overlay').style.display = 'flex';
+        }
+
+        function closeFeedbackModal() {
+            document.getElementById('feedback-modal-overlay').style.display = 'none';
+        }
+
+        function openDiagnosticModal() {
+            document.getElementById('diagnostic-modal-overlay').style.display = 'flex';
+            runAndRenderDiagnostics();
+        }
+
+        function closeDiagnosticModal() {
+            document.getElementById('diagnostic-modal-overlay').style.display = 'none';
+        }
+
+        function makeDiagnosticResult(id, name, status, detail) {
+            return { id, name, status, detail };
+        }
+
+        function runDiagnosticCheck(id, name, checkFn) {
+            try {
+                const result = checkFn();
+                if (typeof result === 'object' && result) {
+                    return makeDiagnosticResult(id, name, result.status || 'pass', result.detail || 'OK');
+                }
+                return makeDiagnosticResult(id, name, result ? 'pass' : 'fail', result ? 'OK' : '条件を満たしていません');
+            } catch (error) {
+                recordDiagnosticEvent('diagnostic-error', `${name}: ${error.message || error}`);
+                return makeDiagnosticResult(id, name, 'fail', error.message || String(error));
+            }
+        }
+
+        function testLocalStorage() {
+            const key = `${FIRST_RUN_KEY}-diagnostic`;
+            localStorage.setItem(key, 'ok');
+            const ok = localStorage.getItem(key) === 'ok';
+            localStorage.removeItem(key);
+            return ok;
+        }
+
+        function runFeatureDiagnostics() {
+            const requiredFunctions = [
+                'loadSampleDeck',
+                'initGame',
+                'render',
+                'openMemoModal',
+                'downloadWorkspaceState',
+                'applyWorkspaceSaveData',
+                'buildFeedbackReport',
+                'getPublicZonesForSync'
+            ];
+            const requiredElements = [
+                '#toolbar',
+                '#loader',
+                '#state-loader',
+                '#field-top',
+                '#field-middle',
+                '#field-bottom',
+                '#more-tools-button',
+                '#memo-modal-overlay',
+                '#feedback-modal-overlay',
+                '#diagnostic-modal-overlay'
+            ];
+
+            return [
+                runDiagnosticCheck('dom.required-elements', '画面部品', () => {
+                    const missing = requiredElements.filter(selector => !document.querySelector(selector));
+                    return missing.length === 0
+                        ? { status: 'pass', detail: '必要な画面部品が存在します。' }
+                        : { status: 'fail', detail: `見つからない部品: ${missing.join(', ')}` };
+                }),
+                runDiagnosticCheck('functions.required', '主要機能の入口', () => {
+                    const missing = requiredFunctions.filter(name => typeof window[name] !== 'function');
+                    return missing.length === 0
+                        ? { status: 'pass', detail: '主要な関数が読み込まれています。' }
+                        : { status: 'fail', detail: `見つからない関数: ${missing.join(', ')}` };
+                }),
+                runDiagnosticCheck('state.zones', '盤面データ', () => {
+                    const requiredZoneIds = ['deck', 'hand', 'grave', 'play', 'wait'];
+                    const missing = requiredZoneIds.filter(id => !zones.some(z => z.id === id));
+                    return missing.length === 0
+                        ? { status: 'pass', detail: `基本エリア ${zones.length} 件を確認しました。` }
+                        : { status: 'fail', detail: `基本エリアが不足: ${missing.join(', ')}` };
+                }),
+                runDiagnosticCheck('sample.deck', 'サンプルデッキ', () => {
+                    const sampleDeck = buildSampleDeckImages();
+                    const sampleExtra = buildSampleExtraImages();
+                    return sampleDeck.length >= 30 && sampleExtra.length >= 3
+                        ? { status: 'pass', detail: `サンプル ${sampleDeck.length} 枚、EX ${sampleExtra.length} 枚を生成できます。` }
+                        : { status: 'fail', detail: 'サンプルカードの生成枚数が不足しています。' };
+                }),
+                runDiagnosticCheck('save.file-apis', '保存/読込API', () => {
+                    const ok = typeof Blob !== 'undefined' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' && typeof FileReader !== 'undefined';
+                    return ok
+                        ? { status: 'pass', detail: 'ブラウザのファイル保存/読込APIが使えます。' }
+                        : { status: 'fail', detail: 'ファイル保存/読込APIが不足しています。' };
+                }),
+                runDiagnosticCheck('storage.local', '初回表示の記録', () => {
+                    return testLocalStorage()
+                        ? { status: 'pass', detail: 'localStorageに初回案内の表示状態を記録できます。' }
+                        : { status: 'warn', detail: 'localStorageに書き込めません。初回案内が毎回出る可能性があります。' };
+                }),
+                runDiagnosticCheck('network.peerjs', 'ネット対戦ライブラリ', () => {
+                    return typeof Peer !== 'undefined'
+                        ? { status: 'pass', detail: 'PeerJSが読み込まれています。' }
+                        : { status: 'warn', detail: 'PeerJSが未読込です。オフラインまたは外部CDN遮断時はネット対戦できません。' };
+                }),
+                runDiagnosticCheck('privacy.sync', '非公開情報の同期保護', () => {
+                    return typeof getPublicZonesForSync === 'function'
+                        ? { status: 'pass', detail: '公開盤面だけを送る同期処理が読み込まれています。' }
+                        : { status: 'fail', detail: '公開盤面同期処理が見つかりません。' };
+                }),
+                runDiagnosticCheck('errors.recent', '直近エラー記録', () => {
+                    const issueEvents = diagnosticEvents.filter(event => event.type !== 'diagnostic');
+                    return issueEvents.length === 0
+                        ? { status: 'pass', detail: 'この起動中に記録されたJavaScriptエラーはありません。' }
+                        : { status: 'warn', detail: `${issueEvents.length} 件のエラー/警告イベントがあります。診断レポートを確認してください。` };
+                })
+            ];
+        }
+
+        function renderDiagnosticResults(results) {
+            const container = document.getElementById('diagnostic-results');
+            if (!container) return;
+            container.innerHTML = '';
+            results.forEach(result => {
+                const item = document.createElement('div');
+                item.className = `diagnostic-item ${result.status}`;
+
+                const status = document.createElement('span');
+                status.className = 'diagnostic-status';
+                status.textContent = result.status === 'pass' ? 'OK' : (result.status === 'warn' ? '注意' : 'NG');
+
+                const body = document.createElement('div');
+                const name = document.createElement('div');
+                name.className = 'diagnostic-name';
+                name.textContent = result.name;
+
+                const detail = document.createElement('div');
+                detail.className = 'diagnostic-detail';
+                detail.textContent = result.detail;
+
+                body.appendChild(name);
+                body.appendChild(detail);
+                item.appendChild(status);
+                item.appendChild(body);
+                container.appendChild(item);
+            });
+        }
+
+        function runAndRenderDiagnostics() {
+            lastDiagnosticResults = runFeatureDiagnostics();
+            renderDiagnosticResults(lastDiagnosticResults);
+            const failCount = lastDiagnosticResults.filter(r => r.status === 'fail').length;
+            const warnCount = lastDiagnosticResults.filter(r => r.status === 'warn').length;
+            recordDiagnosticEvent('diagnostic', `動作診断を実行しました。NG:${failCount} 注意:${warnCount}`);
+            return lastDiagnosticResults;
+        }
+
+        function formatDiagnosticResults(results) {
+            return results.map(result => `- [${result.status.toUpperCase()}] ${result.name} (${result.id}): ${result.detail}`).join('\n') || '- 未実行';
+        }
+
+        function formatDiagnosticEvents() {
+            return diagnosticEvents.slice(-30).map(event => `- [${event.time}] ${event.type}: ${event.message}${event.detail ? ` (${event.detail})` : ''}`).join('\n') || '- なし';
+        }
+
+        function buildDiagnosticReport() {
+            const results = runFeatureDiagnostics();
+            lastDiagnosticResults = results;
+            return `# TCG Universal Workspace Diagnostic Report
+
+## 環境
+- App Version: ${APP_VERSION}
+- Date: ${new Date().toISOString()}
+- URL: ${location.href}
+- User Agent: ${navigator.userAgent}
+- Window: ${window.innerWidth} x ${window.innerHeight}
+- Online: ${navigator.onLine ? 'yes' : 'no'}
+
+## 診断結果
+${formatDiagnosticResults(results)}
+
+## 直近エラー/診断イベント
+${formatDiagnosticEvents()}
+
+## 直近ログ
+${actionLogs.slice(-50).map(log => `- [${log.time}] ${log.msg}`).join('\n') || '- なし'}
+`;
+        }
+
+        function downloadDiagnosticReport() {
+            const report = buildDiagnosticReport();
+            renderDiagnosticResults(lastDiagnosticResults);
+            downloadTextFile(`tcg-workspace-diagnostic-${new Date().toISOString().slice(0, 10)}.md`, report);
+        }
+
+        function openMemoModal(card, targetCards) {
+            memoEditTargetIds = targetCards.map(c => c.id);
+            const title = document.getElementById('memo-modal-title');
+            const input = document.getElementById('memo-input');
+            if (title) {
+                title.textContent = targetCards.length > 1
+                    ? `カウント＆メモ (${targetCards.length}枚)`
+                    : 'カウント＆メモ';
+            }
+            if (input) {
+                input.value = card.memo || '';
+                setTimeout(() => {
+                    input.focus();
+                    input.select();
+                }, 60);
+            }
+            document.getElementById('memo-modal-overlay').style.display = 'flex';
+        }
+
+        function closeMemoModal() {
+            document.getElementById('memo-modal-overlay').style.display = 'none';
+            memoEditTargetIds = [];
+        }
+
+        function applyMemoValue(value) {
+            const memoValue = value.trim();
+            const targets = memoEditTargetIds.map(id => findCardLocation(id)?.card).filter(Boolean);
+            if (targets.length === 0) {
+                closeMemoModal();
+                return;
+            }
+
+            saveState();
+            targets.forEach(c => {
+                if (memoValue) c.memo = memoValue;
+                else delete c.memo;
+            });
+            addLog(memoValue
+                ? `${targets.length}枚のカードにメモ「${memoValue}」を設定しました。`
+                : `${targets.length}枚のカードのメモを削除しました。`);
+            closeMemoModal();
+            render();
+        }
+
+        function saveMemoModal() {
+            const input = document.getElementById('memo-input');
+            applyMemoValue(input ? input.value : '');
+        }
+
+        function clearMemoModal() {
+            applyMemoValue('');
+        }
+
+        function openNetworkModal() {
+            document.getElementById('network-modal-overlay').style.display = 'flex';
+            updateNetworkStatus();
+        }
+
+        function closeNetworkModal() {
+            document.getElementById('network-modal-overlay').style.display = 'none';
+        }
+
+        function setNetworkMessage(message) {
+            const el = document.getElementById('network-message');
+            if (el) el.textContent = message;
+        }
+
+        function isNetworkAreaActive() {
+            const hasOpenConnection = [...networkConnections.values()].some(conn => conn.open);
+            const hasPeer = !!(networkPeer && !networkPeer.destroyed);
+            return hasOpenConnection || hasPeer || remoteZones.length > 0;
+        }
+
+        function updateNetworkAreaVisibility() {
+            const active = isNetworkAreaActive();
+            document.body.classList.toggle('solo-mode', !active);
+            document.body.classList.toggle('network-mode', active);
+        }
+
+        function updateNetworkStatus(message = null) {
+            const status = document.getElementById('network-status');
+            const text = document.getElementById('network-status-text');
+            const connectedCount = [...networkConnections.values()].filter(conn => conn.open).length;
+            const isConnected = connectedCount > 0;
+
+            if (status) status.classList.toggle('connected', isConnected);
+            if (text) {
+                if (isConnected) text.textContent = `接続中 (${connectedCount})`;
+                else if (networkPeer && !networkPeer.destroyed) text.textContent = '待機中';
+                else text.textContent = '未接続';
+            }
+            if (message) setNetworkMessage(message);
+            updateNetworkAreaVisibility();
+        }
+
+        function createRoomId() {
+            const part = () => Math.random().toString(36).slice(2, 6);
+            return `tcg-${part()}-${part()}`.toLowerCase();
+        }
+
+        function ensurePeerJsLoaded() {
+            if (typeof Peer !== 'undefined') return true;
+            alert('通信ライブラリを読み込めませんでした。インターネット接続を確認してから再読み込みしてください。');
+            setNetworkMessage('通信ライブラリの読み込みに失敗しました。');
+            return false;
+        }
+
+        function createNetworkRoom() {
+            if (!ensurePeerJsLoaded()) return;
+            disconnectNetwork(false);
+
+            networkRoomId = createRoomId();
+            document.getElementById('network-room-id').textContent = networkRoomId;
+            setNetworkMessage('部屋を作成中です...');
+
+            networkPeer = new Peer(networkRoomId, { debug: 1 });
+            updateNetworkAreaVisibility();
+            networkPeer.on('open', id => {
+                networkRoomId = id;
+                document.getElementById('network-room-id').textContent = id;
+                updateNetworkStatus(`部屋を作成しました。ID「${id}」を相手に伝えてください。`);
+            });
+            networkPeer.on('connection', conn => attachNetworkConnection(conn, true));
+            networkPeer.on('error', err => {
+                updateNetworkStatus(`通信エラー: ${err.type || err.message || 'unknown'}`);
+                console.warn('PeerJS error', err);
+            });
+            networkPeer.on('disconnected', () => updateNetworkStatus('PeerJSサーバーから切断されました。'));
+        }
+
+        function joinNetworkRoom() {
+            if (!ensurePeerJsLoaded()) return;
+            const roomInput = document.getElementById('network-join-id');
+            const roomId = (roomInput.value || '').trim();
+            if (!roomId) return alert('部屋IDを入力してください。');
+
+            disconnectNetwork(false);
+            setNetworkMessage('部屋へ参加中です...');
+
+            networkPeer = new Peer(null, { debug: 1 });
+            updateNetworkAreaVisibility();
+            networkPeer.on('open', () => {
+                const conn = networkPeer.connect(roomId, { reliable: true });
+                attachNetworkConnection(conn, false);
+            });
+            networkPeer.on('connection', conn => attachNetworkConnection(conn, true));
+            networkPeer.on('error', err => {
+                updateNetworkStatus(`通信エラー: ${err.type || err.message || 'unknown'}`);
+                console.warn('PeerJS error', err);
+            });
+        }
+
+        function attachNetworkConnection(conn, shouldSendOnOpen) {
+            networkConnections.set(conn.peer, conn);
+            updateNetworkStatus('接続準備中です...');
+
+            conn.on('open', () => {
+                updateNetworkStatus(`相手と接続しました: ${conn.peer}`);
+                addLog(`ネット対戦で相手と接続しました。`);
+                sendNetworkState(true);
+            });
+            conn.on('data', data => handleNetworkData(data));
+            conn.on('close', () => {
+                networkConnections.delete(conn.peer);
+                updateNetworkStatus('相手との接続が切れました。');
+            });
+            conn.on('error', err => {
+                networkConnections.delete(conn.peer);
+                updateNetworkStatus(`接続エラー: ${err.message || err.type || 'unknown'}`);
+            });
+        }
+
+        function createHiddenNetworkCard(id, rot = 0) {
+            return {
+                id: `hidden-${id}`,
+                img: null,
+                faceDown: true,
+                rot,
+                redacted: true,
+                stack: [],
+                topCards: []
+            };
+        }
+
+        function sanitizeCardForNetwork(card, forceHidden = false) {
+            const shouldHide = forceHidden || card.faceDown || card.redacted;
+            const sanitized = {
+                id: card.id,
+                img: shouldHide ? null : card.img,
+                faceDown: shouldHide ? true : !!card.faceDown,
+                rot: card.rot || 0,
+                redacted: shouldHide,
+                stack: [],
+                topCards: []
+            };
+
+            if (!shouldHide && card.memo) sanitized.memo = card.memo;
+            if (Array.isArray(card.stack)) {
+                sanitized.stack = card.stack.map((c, i) => sanitizeCardForNetwork(c, shouldHide || c.faceDown || c.redacted || false));
+            }
+            if (Array.isArray(card.topCards)) {
+                sanitized.topCards = card.topCards.map((c, i) => sanitizeCardForNetwork(c, shouldHide || c.faceDown || c.redacted || false));
+            }
+            return sanitized;
+        }
+
+        function sanitizeZoneForNetwork(zone) {
+            const sanitized = {
+                id: zone.id,
+                name: zone.name,
+                type: zone.type,
+                isFixed: zone.isFixed,
+                width: zone.width,
+                height: zone.height,
+                isPrivate: zone.id === 'hand',
+                cards: []
+            };
+
+            if (zone.id === 'hand' || zone.type === 'deck') {
+                sanitized.cards = zone.cards.map((card, index) => createHiddenNetworkCard(`${zone.id}-${index}`, card.rot || 0));
+                return sanitized;
+            }
+
+            sanitized.cards = zone.cards.map(card => sanitizeCardForNetwork(card));
+            return sanitized;
+        }
+
+        function getNetworkState() {
+            return {
+                version: 2,
+                cardIdCounter,
+                publicZones: zones.map(zone => sanitizeZoneForNetwork(zone)),
+                actionLogs: JSON.parse(JSON.stringify(actionLogs))
+            };
+        }
+
+        function handleNetworkData(data) {
+            if (!data || data.type !== 'state' || data.sender === networkClientId) return;
+            const lastSeq = networkRemoteSeq[data.sender] || 0;
+            if (data.seq && data.seq <= lastSeq) return;
+            if (data.seq) networkRemoteSeq[data.sender] = data.seq;
+            applyRemoteState(data.state);
+        }
+
+        function applyRemoteState(state) {
+            const incomingZones = state && (Array.isArray(state.publicZones) ? state.publicZones : state.zones);
+            if (!Array.isArray(incomingZones)) return;
+
+            isApplyingRemoteState = true;
+            clearTimeout(networkSyncTimer);
+            modalOverlay.style.display = 'none';
+            menu.style.display = 'none';
+            currentModalMode = null;
+            currentViewerZone = null;
+            currentModalMainCard = null;
+            remoteZones = incomingZones;
+            remoteLastUpdatedAt = new Date();
+            updateNetworkAreaVisibility();
+            mergeActionLogs(state.actionLogs);
+            selectedCardIds = [];
+
+            render();
+            setNetworkMessage('相手の公開盤面を受信しました。');
+            isApplyingRemoteState = false;
+        }
+
+        function scheduleNetworkStateSync() {
+            if (isApplyingRemoteState) return;
+            if (![...networkConnections.values()].some(conn => conn.open)) return;
+
+            clearTimeout(networkSyncTimer);
+            networkSyncTimer = setTimeout(() => sendNetworkState(false), 250);
+        }
+
+        function sendNetworkState(force = false) {
+            const openConnections = [...networkConnections.values()].filter(conn => conn.open);
+            if (openConnections.length === 0) {
+                if (force) alert('まだ相手と接続していません。');
+                return;
+            }
+
+            const payload = {
+                type: 'state',
+                sender: networkClientId,
+                seq: ++networkMessageSeq,
+                state: getNetworkState()
+            };
+
+            openConnections.forEach(conn => conn.send(payload));
+            if (force) setNetworkMessage('公開盤面を相手へ送信しました。');
+        }
+
+        function copyNetworkRoomId() {
+            const id = networkRoomId || document.getElementById('network-room-id').textContent.trim();
+            if (!id || id === '未作成') return alert('先に部屋を作成してください。');
+
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(id).then(() => {
+                    setNetworkMessage('部屋IDをコピーしました。');
+                }).catch(() => fallbackCopyNetworkRoomId(id));
+            } else {
+                fallbackCopyNetworkRoomId(id);
+            }
+        }
+
+        function fallbackCopyNetworkRoomId(id) {
+            const input = document.createElement('input');
+            input.value = id;
+            document.body.appendChild(input);
+            input.select();
+            document.execCommand('copy');
+            input.remove();
+            setNetworkMessage('部屋IDをコピーしました。');
+        }
+
+        function disconnectNetwork(showMessage = true) {
+            clearTimeout(networkSyncTimer);
+            networkConnections.forEach(conn => conn.close());
+            networkConnections.clear();
+            if (networkPeer && !networkPeer.destroyed) networkPeer.destroy();
+            networkPeer = null;
+            networkRoomId = "";
+            networkRemoteSeq = {};
+            remoteZones = [];
+            remoteLastUpdatedAt = null;
+            const roomEl = document.getElementById('network-room-id');
+            if (roomEl) roomEl.textContent = '未作成';
+            if (showMessage) setNetworkMessage('切断しました。');
+            updateNetworkStatus();
+            render();
+        }
+
+        function getWorkspaceSaveData() {
+            const scaleSlider = document.getElementById('card-scale-slider');
+            return {
+                app: 'TCG Universal Workspace',
+                appVersion: APP_VERSION,
+                saveVersion: 1,
+                savedAt: new Date().toISOString(),
+                cardIdCounter,
+                pool,
+                poolExtra,
+                poolDeck2,
+                zones: JSON.parse(JSON.stringify(zones)),
+                modalWaitCards: JSON.parse(JSON.stringify(modalWaitCards)),
+                actionLogs: JSON.parse(JSON.stringify(actionLogs)),
+                isHandMasked,
+                cardScale: scaleSlider ? scaleSlider.value : '1'
+            };
+        }
+
+        function downloadWorkspaceState() {
+            const data = getWorkspaceSaveData();
+            const json = JSON.stringify(data, null, 2);
+            const blob = new Blob([json], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+            a.href = url;
+            a.download = `tcg-workspace-${stamp}.json`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+            addLog('盤面を保存しました。');
+        }
+
+        function applyWorkspaceSaveData(data) {
+            if (!data || !Array.isArray(data.zones)) {
+                alert('読み込める盤面データではありません。');
+                return;
+            }
+
+            saveState();
+            cardIdCounter = Number.isFinite(data.cardIdCounter) ? data.cardIdCounter : cardIdCounter;
+            pool = Array.isArray(data.pool) ? data.pool : [];
+            poolExtra = Array.isArray(data.poolExtra) ? data.poolExtra : [];
+            poolDeck2 = Array.isArray(data.poolDeck2) ? data.poolDeck2 : [];
+            zones = data.zones;
+            modalWaitCards = Array.isArray(data.modalWaitCards) ? data.modalWaitCards : [];
+            actionLogs = Array.isArray(data.actionLogs) ? data.actionLogs : [];
+            isHandMasked = !!data.isHandMasked;
+            selectedCardIds = [];
+            remoteZones = [];
+            remoteLastUpdatedAt = null;
+
+            const scale = data.cardScale || '1';
+            const slider = document.getElementById('card-scale-slider');
+            if (slider) slider.value = scale;
+            updateCardScale(scale);
+
+            closeModal();
+            renderLogs();
+            addLog('盤面を読み込みました。');
+            render();
+        }
+
+        function getZoneCount(id, fallbackType = null) {
+            const zone = zones.find(z => z.id === id) || (fallbackType ? zones.find(z => z.type === fallbackType) : null);
+            return zone ? zone.cards.length : 0;
+        }
+
+        function buildFeedbackReport() {
+            const type = document.getElementById('feedback-type').value;
+            const detail = document.getElementById('feedback-detail').value.trim();
+            const contact = document.getElementById('feedback-contact').value.trim();
+            const connectedCount = [...networkConnections.values()].filter(conn => conn.open).length;
+            const latestLogs = actionLogs.slice(-50).map(log => `- [${log.time}] ${log.msg}`).join('\n') || '- なし';
+            const diagnostics = runFeatureDiagnostics();
+
+            return `# TCG Universal Workspace Feedback
+
+## 種類
+${type}
+
+## 内容
+${detail || '未入力'}
+
+## 連絡先
+${contact || '未入力'}
+
+## 環境
+- App Version: ${APP_VERSION}
+- Date: ${new Date().toISOString()}
+- URL: ${location.href}
+- User Agent: ${navigator.userAgent}
+- Window: ${window.innerWidth} x ${window.innerHeight}
+- Online: ${navigator.onLine ? 'yes' : 'no'}
+- Network Connections: ${connectedCount}
+
+## 主要エリア枚数
+- 山札: ${getZoneCount('deck', 'deck')}
+- 手札: ${getZoneCount('hand')}
+- 捨て札: ${getZoneCount('grave', 'grave')}
+- 全エリア数: ${zones.length}
+
+## 動作診断
+${formatDiagnosticResults(diagnostics)}
+
+## 直近エラー/診断イベント
+${formatDiagnosticEvents()}
+
+## 直近ログ
+${latestLogs}
+`;
+        }
+
+        function downloadTextFile(filename, text) {
+            const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+        }
+
+        function downloadFeedbackReport() {
+            const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+            downloadTextFile(`tcg-feedback-${stamp}.md`, buildFeedbackReport());
+            addLog('不具合・要望の報告メモを出力しました。');
+        }
+
+        function toggleHandMask() {
+            isHandMasked = !isHandMasked;
+            render();
+        }
+
+        function askAB(message, textA, textB) {
+            return new Promise(resolve => {
+                const overlay = document.getElementById('dialog-overlay');
+                document.getElementById('dialog-msg').innerHTML = message.replace(/\n/g, '<br>');
+
+                const btnA = document.getElementById('dialog-btn-a');
+                const btnB = document.getElementById('dialog-btn-b');
+                btnA.textContent = `A. ${textA}`;
+                btnB.textContent = `B. ${textB}`;
+
+                btnA.replaceWith(btnA.cloneNode(true));
+                btnB.replaceWith(btnB.cloneNode(true));
+                const newBtnA = document.getElementById('dialog-btn-a');
+                const newBtnB = document.getElementById('dialog-btn-b');
+
+                newBtnA.onclick = () => { overlay.style.display = 'none'; resolve('A'); };
+                newBtnB.onclick = () => { overlay.style.display = 'none'; resolve('B'); };
+
+                overlay.style.display = 'flex';
+            });
+        }
+
+        function saveState() {
+            stateHistory.push({
+                zones: JSON.parse(JSON.stringify(zones)),
+                modalWaitCards: JSON.parse(JSON.stringify(modalWaitCards))
+            });
+            if (stateHistory.length > 20) stateHistory.shift();
+        }
+
+        function undo() {
+            if (stateHistory.length > 0) {
+                const prevState = stateHistory.pop();
+                zones = prevState.zones;
+                modalWaitCards = prevState.modalWaitCards;
+                selectedCardIds = [];
+                closeModal();
+                render();
+            }
+        }
+
+        function openPreview(imgSrc) {
+            const overlay = document.getElementById('preview-overlay');
+            const popup = document.getElementById('preview-popup');
+            document.getElementById('preview-img').src = imgSrc;
+            overlay.style.display = 'block';
+            // 初期位置：画面中央
+            const pw = Math.min(window.innerWidth * 0.88, 700);
+            popup.style.left = Math.max(10, (window.innerWidth - pw) / 2) + 'px';
+            popup.style.top = Math.max(10, (window.innerHeight - pw * 1.1) / 2) + 'px';
+            popup.style.width = pw + 'px';
+            // ドラッグ可能にする
+            makeDraggable(popup);
+        }
+        function closePreview() {
+            document.getElementById('preview-overlay').style.display = 'none';
+        }
+        function makeDraggable(el) {
+            el._dragHandler && el.removeEventListener('mousedown', el._dragHandler);
+            let startX, startY, origLeft, origTop;
+            const onMouseMove = (e) => {
+                const nx = origLeft + (e.clientX - startX);
+                const ny = origTop + (e.clientY - startY);
+                el.style.left = Math.max(0, Math.min(window.innerWidth - el.offsetWidth, nx)) + 'px';
+                el.style.top = Math.max(0, Math.min(window.innerHeight - el.offsetHeight, ny)) + 'px';
+            };
+            const onMouseUp = () => {
+                document.removeEventListener('mousemove', onMouseMove);
+                document.removeEventListener('mouseup', onMouseUp);
+                el.style.cursor = 'grab';
+            };
+            el._dragHandler = (e) => {
+                if (e.target.id === 'preview-close-btn' || e.target.tagName === 'IMG') return;
+                startX = e.clientX; startY = e.clientY;
+                origLeft = parseInt(el.style.left) || 0;
+                origTop = parseInt(el.style.top) || 0;
+                el.style.cursor = 'grabbing';
+                document.addEventListener('mousemove', onMouseMove);
+                document.addEventListener('mouseup', onMouseUp);
+            };
+            el.style.cursor = 'grab';
+            el.addEventListener('mousedown', el._dragHandler);
+        }
+
+        function showMenuAt(e, menuElement) {
+            menuElement.style.display = 'block';
+            menuElement.style.position = 'fixed';
+            // 既存の×ボタンを削除して再追加
+            const existing = menuElement.querySelector('.menu-close-btn');
+            if (existing) existing.remove();
+            const closeBtn = document.createElement('button');
+            closeBtn.className = 'menu-close-btn';
+            closeBtn.textContent = '×';
+            closeBtn.title = '閉じる';
+            closeBtn.onclick = (ev) => { ev.stopPropagation(); menuElement.style.display = 'none'; };
+            menuElement.insertBefore(closeBtn, menuElement.firstChild);
+
+            let x = e.clientX;
+            let y = e.clientY;
+            const rect = menuElement.getBoundingClientRect();
+
+            if (x + rect.width > window.innerWidth) x = window.innerWidth - rect.width - 10;
+            if (y + rect.height > window.innerHeight) y = window.innerHeight - rect.height - 10;
+
+            menuElement.style.left = `${x}px`;
+            menuElement.style.top = `${y}px`;
+        }
+
+        function addZone() {
+            const types = ["通常のエリア (下段)", "サブプレイエリア (上段)", "山札 (裏向き)", "EX山札 (表向き)"];
+            let msg = "追加するエリアの種類を選んでください:\n";
+            types.forEach((t, i) => msg += `${i + 1}: ${t}\n`);
+            const typeInput = prompt(msg, "1");
+            if (!typeInput) return;
+            const tIdx = parseInt(toHalfWidth(typeInput)) - 1;
+            if (isNaN(tIdx) || tIdx < 0 || tIdx >= types.length) return alert("無効な選択です");
+            
+            const defNames = ["新エリア", "プレイエリア2", "第2山札", "EX山札"];
+            const name = prompt("新しいエリアの名前を入力してください", defNames[tIdx]);
+            if (name) {
+                const zoneType = (tIdx === 2) ? 'deck' : ((tIdx === 3) ? 'faceup_deck' : 'normal');
+                saveState();
+                zones.push({ id: 'z_' + Date.now(), name: name, type: zoneType, isFixed: false, cards: [] });
+                addLog(`新しいエリア「${name}」を追加しました。`);
+                render();
+            }
+        }
+
+        function createCard(imgData) {
+            return { id: cardIdCounter++, img: imgData, faceDown: true, rot: 0, stack: [], topCards: [] };
+        }
+
+        function sampleCardSvg(title, kind, cost, body, mainColor, subColor) {
+            const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="600" viewBox="0 0 420 600">
+<defs>
+<linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0%" stop-color="${mainColor}"/>
+<stop offset="100%" stop-color="${subColor}"/>
+</linearGradient>
+</defs>
+<rect width="420" height="600" rx="24" fill="#11151d"/>
+<rect x="18" y="18" width="384" height="564" rx="20" fill="url(#g)" stroke="rgba(255,255,255,0.55)" stroke-width="3"/>
+<rect x="38" y="48" width="344" height="52" rx="10" fill="rgba(0,0,0,0.42)"/>
+<text x="56" y="82" fill="#fff" font-family="sans-serif" font-size="26" font-weight="700">${title}</text>
+<circle cx="350" cy="74" r="26" fill="rgba(255,255,255,0.9)"/>
+<text x="350" y="84" text-anchor="middle" fill="#11151d" font-family="sans-serif" font-size="28" font-weight="800">${cost}</text>
+<rect x="54" y="126" width="312" height="250" rx="18" fill="rgba(255,255,255,0.22)" stroke="rgba(255,255,255,0.34)"/>
+<circle cx="210" cy="232" r="78" fill="rgba(255,255,255,0.25)"/>
+<path d="M168 246c32-72 68-72 84 0 12 54-96 54-84 0z" fill="rgba(17,21,29,0.7)"/>
+<rect x="54" y="402" width="312" height="112" rx="14" fill="rgba(0,0,0,0.42)"/>
+<text x="70" y="430" fill="#dfe6f2" font-family="sans-serif" font-size="16" font-weight="700">${kind}</text>
+<text x="70" y="466" fill="#fff" font-family="sans-serif" font-size="18">${body}</text>
+<text x="70" y="548" fill="rgba(255,255,255,0.72)" font-family="sans-serif" font-size="14">Sample Card / Pre-release</text>
+</svg>`;
+            return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+        }
+
+        function buildSampleDeckImages() {
+            const bases = [
+                ['炎の見習い', 'ユニット', 1, '+1 パワー', '#c94b4b', '#7c2d52'],
+                ['水鏡の術師', 'ユニット', 2, '1枚引く', '#2f80ed', '#1b4965'],
+                ['森の守り手', 'ユニット', 2, '守護', '#3a9d5d', '#215c42'],
+                ['雷撃', 'スペル', 3, '相手1体に3点', '#e0a326', '#855d13'],
+                ['夜影の斥候', 'ユニット', 1, '速攻', '#6c5ce7', '#2d2b55'],
+                ['鋼の盾', 'アイテム', 2, '+0/+2', '#7f8c8d', '#34495e'],
+                ['星詠み', 'ユニット', 3, '山札上を見る', '#8e44ad', '#2c3e50'],
+                ['再起の光', 'スペル', 4, '捨て札から回収', '#f6d365', '#fda085'],
+                ['竜の幼体', 'ユニット', 4, '成長', '#d35400', '#7f1d1d'],
+                ['霜の結界', 'スペル', 2, '行動不能', '#74b9ff', '#0984e3']
+            ];
+            const deck = [];
+            for (let i = 0; i < 3; i++) {
+                bases.forEach(card => deck.push(sampleCardSvg(`${card[0]} ${i + 1}`, card[1], card[2], card[3], card[4], card[5])));
+            }
+            return deck;
+        }
+
+        function buildSampleExtraImages() {
+            return [
+                sampleCardSvg('EX 王の紋章', 'EX', 0, '公開カード', '#f39c12', '#8e44ad'),
+                sampleCardSvg('EX 古代装置', 'EX', 0, '公開カード', '#16a085', '#2c3e50'),
+                sampleCardSvg('EX 空の契約', 'EX', 0, '公開カード', '#3498db', '#6c5ce7')
+            ];
+        }
+
+        function loadSampleDeck(options = {}) {
+            if (!options.skipConfirm && !confirm('サンプルデッキを読み込み、現在の盤面を初期化します。よろしいですか？')) return false;
+            pool = buildSampleDeckImages();
+            poolExtra = buildSampleExtraImages();
+            poolDeck2 = [];
+            initGame();
+            addLog('サンプルデッキを読み込みました。');
+            return true;
+        }
+
+        function findCardLocation(cardId) {
+            for (let z of zones) {
+                for (let i = 0; i < z.cards.length; i++) {
+                    if (z.cards[i].id === cardId) return { zone: z, index: i, card: z.cards[i] };
+                }
+            }
+            return null;
+        }
+
+        async function processStackedCards(cards) {
+            const hasStacks = cards.some(c => (c.stack && c.stack.length > 0) || (c.topCards && c.topCards.length > 0));
+            if (!hasStacks) return cards;
+
+            const choice = await askAB("重なっているカードが含まれています。\nどのように移動させますか？", "重なったまま移動する", "バラバラにして移動する");
+            if (choice === 'A') return cards;
+
+            let flattened = [];
+            cards.forEach(c => {
+                if (c.topCards) flattened.push(...c.topCards);
+                flattened.push(c);
+                if (c.stack) flattened.push(...c.stack);
+                c.topCards = [];
+                c.stack = [];
+            });
+            return flattened;
+        }
+
+        function createRemoteCardElement(card, zone, renderedIndex) {
+            const cEl = document.createElement('div');
+            const visualFaceDown = card.faceDown || card.redacted || !card.img;
+            const zoneCardCount = Array.isArray(zone.cards) ? zone.cards.length : 0;
+            cEl.className = `card ${visualFaceDown ? 'face-down' : ''} rotated-${card.rot || 0}`;
+            cEl.draggable = false;
+            if (!visualFaceDown && card.img) cEl.style.backgroundImage = `url(${card.img})`;
+
+            if (visualFaceDown && zone.type !== 'deck') {
+                const fdBadge = document.createElement('div');
+                fdBadge.className = 'facedown-badge';
+                fdBadge.textContent = renderedIndex + 1;
+                cEl.appendChild(fdBadge);
+            }
+
+            if (zone.type === 'deck' || zone.type === 'grave' || zone.isPrivate) {
+                const zoneCountBadge = document.createElement('div');
+                zoneCountBadge.className = 'zone-count-badge';
+                zoneCountBadge.textContent = `${zoneCardCount}枚`;
+                cEl.appendChild(zoneCountBadge);
+            }
+
+            if (card.stack && card.stack.length > 0) {
+                const sBadge = document.createElement('div');
+                sBadge.className = 'badge-under';
+                sBadge.textContent = `下: ${card.stack.length}枚`;
+                cEl.appendChild(sBadge);
+            }
+
+            if (card.topCards && card.topCards.length > 0) {
+                const tBadge = document.createElement('div');
+                tBadge.className = 'badge-top';
+                tBadge.textContent = `上: ${card.topCards.length}枚`;
+                cEl.appendChild(tBadge);
+            }
+
+            if (!visualFaceDown && card.memo) {
+                const memoBadge = document.createElement('div');
+                memoBadge.style.cssText = 'position:absolute; top:-8px; right:-8px; background:#e91e63; color:white; border-radius:12px; padding:2px 8px; font-size:14px; font-weight:bold; box-shadow:0 2px 5px rgba(0,0,0,0.8); z-index:25; white-space:nowrap; pointer-events:none; border: 2px solid #fff; min-width: 16px; text-align: center;';
+                memoBadge.textContent = card.memo;
+                cEl.appendChild(memoBadge);
+            }
+
+            if (!visualFaceDown && card.img) {
+                cEl.oncontextmenu = e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    openPreview(card.img);
+                };
+            }
+
+            return cEl;
+        }
+
+        function renderRemoteZones(container) {
+            if (!container) return;
+            container.innerHTML = '';
+
+            if (remoteZones.length === 0) {
+                const empty = document.createElement('div');
+                empty.className = 'remote-empty';
+                empty.textContent = networkConnections.size > 0 ? '相手の公開盤面を待機中' : '相手公開エリア';
+                container.appendChild(empty);
+                return;
+            }
+
+            remoteZones.forEach(zone => {
+                const zEl = document.createElement('div');
+                zEl.className = 'zone remote-zone';
+                if (zone.type === 'deck' || zone.type === 'faceup_deck' || zone.type === 'grave' || zone.isPrivate) {
+                    zEl.style.flexGrow = '0';
+                    zEl.style.minWidth = 'calc(var(--card-w) + 24px)';
+                }
+                if (zone.width) zEl.style.width = zone.width;
+                if (zone.height) zEl.style.height = zone.height;
+
+                const header = document.createElement('div');
+                header.className = 'zone-header';
+                const title = document.createElement('span');
+                title.className = 'zone-title';
+                const zoneCount = Array.isArray(zone.cards) ? zone.cards.length : 0;
+                title.textContent = `相手: ${zone.name || 'エリア'} (${zoneCount}枚)`;
+                const lock = document.createElement('span');
+                lock.className = 'zone-title';
+                lock.textContent = zone.isPrivate ? '非公開' : '公開';
+                header.appendChild(title);
+                header.appendChild(lock);
+
+                const zoneCards = document.createElement('div');
+                zoneCards.className = 'zone-cards';
+                const shouldShowOneCard = zone.type === 'deck' || zone.type === 'grave' || zone.type === 'faceup_deck' || zone.isPrivate;
+                const cardsToRender = shouldShowOneCard ? (zone.cards || []).slice(0, 1) : (zone.cards || []);
+                cardsToRender.forEach((card, index) => {
+                    zoneCards.appendChild(createRemoteCardElement(card, zone, index));
+                });
+
+                zEl.appendChild(header);
+                zEl.appendChild(zoneCards);
+                container.appendChild(zEl);
+            });
+        }
+
+        function render() {
+            const fieldTop = document.getElementById('field-top');
+            const fieldMiddle = document.getElementById('field-middle');
+            const fieldBottom = document.getElementById('field-bottom');
+            if (fieldTop) fieldTop.innerHTML = '';
+            if (fieldMiddle) fieldMiddle.innerHTML = '';
+            if (fieldBottom) fieldBottom.innerHTML = '';
+            updateGameSummary();
+            updateNetworkAreaVisibility();
+            if (isNetworkAreaActive()) renderRemoteZones(fieldTop);
+
+            zones.forEach(z => {
+                const zEl = document.createElement('div');
+                zEl.className = 'zone';
+                
+                if (z.type === 'deck' || z.type === 'faceup_deck' || z.type === 'grave') {
+                    zEl.style.flexGrow = '0';
+                    zEl.style.minWidth = 'calc(var(--card-w) + 24px)';
+                }
+
+                // 保存されたサイズを復元
+                if (z.width) zEl.style.width = z.width;
+                if (z.height) zEl.style.height = z.height;
+
+                const header = document.createElement('div');
+                header.className = 'zone-header';
+
+                const title = document.createElement('span');
+                title.className = 'zone-title';
+                title.textContent = `${z.name} (${z.cards.length}枚)`;
+
+                const handle = document.createElement('span');
+                handle.className = 'zone-drag-handle';
+                handle.draggable = true;
+                handle.title = 'ドラッグしてエリアを移動';
+                handle.textContent = '≡';
+
+                const zoneCards = document.createElement('div');
+                zoneCards.className = 'zone-cards';
+
+                header.appendChild(title);
+                header.appendChild(handle);
+                zEl.appendChild(header);
+                zEl.appendChild(zoneCards);
+
+                // リサイズ後のサイズをzoneデータに保存するObserver
+                const ro = new ResizeObserver(() => {
+                    const w = zEl.style.width;
+                    const h = zEl.style.height;
+                    if (w) z.width = w;
+                    if (h) z.height = h;
+                });
+                ro.observe(zEl);
+
+                handle.ondragstart = e => {
+                    e.dataTransfer.setData('zone', z.id);
+                    e.stopPropagation();
+                };
+
+                zEl.ondragover = e => e.preventDefault();
+                zEl.ondrop = async e => {
+                    e.preventDefault();
+                    const draggedZoneId = e.dataTransfer.getData('zone');
+                    if (draggedZoneId && draggedZoneId !== z.id) {
+                        saveState();
+                        const fromIdx = zones.findIndex(zone => zone.id === draggedZoneId);
+                        const toIdx = zones.findIndex(zone => zone.id === z.id);
+                        const movedZone = zones.splice(fromIdx, 1)[0];
+                        zones.splice(toIdx, 0, movedZone);
+                        render();
+                        return;
+                    }
+
+                    const draggedId = parseInt(e.dataTransfer.getData('text/plain'));
+                    if (isNaN(draggedId)) return;
+
+                    // 山札エリアへのドロップは重ね判定なし、上下置きのみ
+                    if (z.type === 'deck') {
+                        const loc = findCardLocation(draggedId);
+                        if (loc && loc.zone.id === z.id) return; // 同じ山札内なら無視
+                        showDeckDropMenu(e, draggedId, z);
+                        return;
+                    }
+
+                    if (selectedCardIds.includes(draggedId) && selectedCardIds.length > 1) {
+                        await moveSelectedCards(z.id);
+                    } else {
+                        await moveCardToZone(draggedId, z.id);
+                    }
+                };
+
+                zEl.oncontextmenu = e => { e.preventDefault(); e.stopPropagation(); showZoneMenu(e, z); };
+
+                const cardsToRender = (z.type === 'deck' || z.type === 'grave' || z.type === 'faceup_deck') ? z.cards.slice(0, 1) : z.cards;
+                let faceDownIndex = 1;
+
+                cardsToRender.forEach(c => {
+                    const cEl = document.createElement('div');
+                    const isSelected = selectedCardIds.includes(c.id);
+
+                    let visualFaceDown = c.faceDown;
+                    if (z.id === 'hand' && isHandMasked) {
+                        visualFaceDown = true;
+                    }
+                    if (z.type === 'faceup_deck') {
+                        visualFaceDown = false;
+                    }
+
+                    cEl.className = `card ${visualFaceDown ? 'face-down' : ''} ${isSelected ? 'selected' : ''} rotated-${c.rot}`;
+                    if (!visualFaceDown) cEl.style.backgroundImage = `url(${c.img})`;
+                    cEl.draggable = true;
+
+                    if (isSelected) {
+                        const badge = document.createElement('div');
+                        badge.className = 'order-badge';
+                        badge.textContent = selectedCardIds.indexOf(c.id) + 1;
+                        cEl.appendChild(badge);
+                    }
+
+                    if (visualFaceDown && z.type !== 'deck') {
+                        const fdBadge = document.createElement('div');
+                        fdBadge.className = 'facedown-badge';
+                        fdBadge.textContent = faceDownIndex++;
+                        cEl.appendChild(fdBadge);
+                    }
+
+                    if (z.type === 'deck' || z.type === 'grave') {
+                        const zoneCountBadge = document.createElement('div');
+                        zoneCountBadge.className = 'zone-count-badge';
+                        zoneCountBadge.textContent = `${z.cards.length}枚`;
+                        cEl.appendChild(zoneCountBadge);
+                    }
+
+                    if (c.stack && c.stack.length > 0) {
+                        const sBadge = document.createElement('div');
+                        sBadge.className = 'badge-under';
+                        sBadge.textContent = `下: ${c.stack.length}枚`;
+                        cEl.appendChild(sBadge);
+                    }
+
+                    if (c.topCards && c.topCards.length > 0) {
+                        const latestTopCard = c.topCards[c.topCards.length - 1];
+                        const topLayer = document.createElement('div');
+                        topLayer.className = 'top-layer';
+
+                        if (latestTopCard.faceDown) {
+                            topLayer.style.background = "linear-gradient(135deg, rgba(255,255,255,0.08) 25%, transparent 25%) 0 0 / 10px 10px, linear-gradient(145deg, #2a2f3a, #11151d)";
+                            topLayer.style.opacity = "1";
+                            topLayer.classList.add('rotated-90');
+                        } else {
+                            topLayer.style.backgroundImage = `url(${latestTopCard.img})`;
+                            topLayer.style.opacity = "1";
+                            topLayer.classList.remove('rotated-90');
+                        }
+                        cEl.appendChild(topLayer);
+
+                        const tBadge = document.createElement('div');
+                        tBadge.className = 'badge-top';
+                        tBadge.textContent = `上: ${c.topCards.length}枚`;
+                        cEl.appendChild(tBadge);
+                    }
+
+                    if (c.memo) {
+                        const memoBadge = document.createElement('div');
+                        memoBadge.style.cssText = 'position:absolute; top:-8px; right:-8px; background:#e91e63; color:white; border-radius:12px; padding:2px 8px; font-size:14px; font-weight:bold; box-shadow:0 2px 5px rgba(0,0,0,0.8); z-index:25; white-space:nowrap; pointer-events:none; border: 2px solid #fff; min-width: 16px; text-align: center;';
+                        memoBadge.textContent = c.memo;
+                        cEl.appendChild(memoBadge);
+                    }
+
+                    cEl.ondragstart = e => { e.dataTransfer.setData('text/plain', c.id); };
+                    cEl.ondragover = e => { e.preventDefault(); e.stopPropagation(); };
+                    cEl.ondrop = async e => {
+                        e.preventDefault(); e.stopPropagation();
+                        const draggedId = parseInt(e.dataTransfer.getData('text/plain'));
+                        if (isNaN(draggedId) || draggedId === c.id) return;
+
+                        // 山札のカード上にドロップした場合は上下置きのみ（重ね処理なし）
+                        if (z.type === 'deck') {
+                            showDeckDropMenu(e, draggedId, z);
+                            return;
+                        }
+
+                        // 捨て札のカード上にドロップした場合は重ね処理せずエリアに直接送る
+                        if (z.type === 'grave') {
+                            if (selectedCardIds.includes(draggedId) && selectedCardIds.length > 1) {
+                                moveSelectedCards(z.id);
+                            } else {
+                                moveCardToZone(draggedId, z.id);
+                            }
+                            return;
+                        }
+
+                        if (selectedCardIds.includes(draggedId) && selectedCardIds.length > 1) {
+                            showDropChoiceMenuForMulti(e, selectedCardIds, c.id);
+                        } else {
+                            showDropChoiceMenu(e, draggedId, c.id);
+                        }
+                    };
+
+                    cEl.onclick = e => {
+                        e.stopPropagation();
+                        const idx = selectedCardIds.indexOf(c.id);
+                        if (idx === -1) { selectedCardIds.push(c.id); }
+                        else { selectedCardIds.splice(idx, 1); }
+                        render();
+                    };
+
+                    // ダブルクリック画像拡大は削除（右クリックメニューに移動）
+
+                    cEl.oncontextmenu = e => {
+                        e.preventDefault(); e.stopPropagation();
+                        if (z.type === 'deck' || z.type === 'grave') {
+                            showZoneMenu(e, z);
+                        } else {
+                            showCardMenu(e, c, cEl);
+                        }
+                    };
+
+                    zoneCards.appendChild(cEl);
+                });
+
+                if (z.id === 'hand') {
+                    if (fieldBottom) fieldBottom.appendChild(zEl);
+                } else {
+                    if (fieldMiddle) fieldMiddle.appendChild(zEl);
+                }
+            });
+
+            scheduleNetworkStateSync();
+        }
+
+        async function moveCardToZone(cardId, targetZoneId) {
+            const targetZone = zones.find(z => z.id === targetZoneId);
+            if (!targetZone) return;
+            const loc = findCardLocation(cardId);
+            if (!loc) return;
+
+            if (loc.zone.id === targetZoneId) {
+                if (targetZone.type === 'deck' || targetZone.type === 'grave') {
+                    saveState();
+                    const card = loc.zone.cards.splice(loc.index, 1)[0];
+                    targetZone.cards.unshift(card);
+                    render();
+                }
+                return;
+            }
+
+            let hasStacks = (loc.card.stack && loc.card.stack.length > 0) || (loc.card.topCards && loc.card.topCards.length > 0);
+            let flatten = false;
+            if (hasStacks) {
+                const choice = await askAB("重なっているカードが含まれています。\nどのように移動させますか？", "重なったまま移動する", "バラバラにして移動する");
+                flatten = (choice === 'B');
+            }
+
+            saveState();
+            const card = loc.zone.cards.splice(loc.index, 1)[0];
+
+            let cardsToMove = [];
+            if (flatten) {
+                if (card.topCards) cardsToMove.push(...card.topCards);
+                cardsToMove.push(card);
+                if (card.stack) cardsToMove.push(...card.stack);
+                card.topCards = []; card.stack = [];
+            } else {
+                cardsToMove.push(card);
+            }
+
+            cardsToMove.forEach(c => {
+                if (targetZone.type === 'deck') { c.faceDown = true; c.rot = 0; targetZone.cards.unshift(c); }
+                else if (targetZone.type === 'faceup_deck') { c.faceDown = false; c.rot = 0; targetZone.cards.unshift(c); }
+                else if (targetZone.type === 'grave') { c.faceDown = false; c.rot = 0; targetZone.cards.unshift(c); }
+                else if (targetZone.id === 'hand') { c.faceDown = false; c.rot = 0; targetZone.cards.push(c); }
+                else { targetZone.cards.push(c); }
+            });
+            addLog(`1枚のカードを「${targetZone.name}」へ移動しました。`);
+            render();
+        }
+
+        async function moveSelectedCards(targetZoneId) {
+            const targetZone = zones.find(z => z.id === targetZoneId);
+            if (!targetZone || selectedCardIds.length === 0) return;
+
+            const validIds = selectedCardIds.filter(id => {
+                const loc = findCardLocation(id);
+                return loc && loc.zone.id !== targetZoneId;
+            });
+            if (validIds.length === 0) return;
+
+            let hasStacks = false;
+            validIds.forEach(id => {
+                const loc = findCardLocation(id);
+                if (loc && ((loc.card.stack && loc.card.stack.length > 0) || (loc.card.topCards && loc.card.topCards.length > 0))) hasStacks = true;
+            });
+
+            let flatten = false;
+            if (hasStacks) {
+                const choice = await askAB("重なっているカードが含まれています。\nどのように移動させますか？", "重なったまま一括移動", "すべてバラバラにして移動");
+                flatten = (choice === 'B');
+            }
+
+            saveState();
+
+            const idsToProcess = (targetZone.type === 'deck' || targetZone.type === 'grave') ? validIds.reverse() : validIds;
+            let cardsToMove = [];
+
+            idsToProcess.forEach(id => {
+                const loc = findCardLocation(id);
+                if (loc) {
+                    const card = loc.zone.cards.splice(loc.index, 1)[0];
+                    if (flatten) {
+                        if (card.topCards) cardsToMove.push(...card.topCards);
+                        cardsToMove.push(card);
+                        if (card.stack) cardsToMove.push(...card.stack);
+                        card.topCards = []; card.stack = [];
+                    } else {
+                        cardsToMove.push(card);
+                    }
+                }
+            });
+
+            cardsToMove.forEach(c => {
+                if (targetZone.type === 'deck') { c.faceDown = true; c.rot = 0; targetZone.cards.unshift(c); }
+                else if (targetZone.type === 'faceup_deck') { c.faceDown = false; c.rot = 0; targetZone.cards.unshift(c); }
+                else if (targetZone.type === 'grave') { c.faceDown = false; c.rot = 0; targetZone.cards.unshift(c); }
+                else if (targetZone.id === 'hand') { c.faceDown = false; c.rot = 0; targetZone.cards.push(c); }
+                else { targetZone.cards.push(c); }
+            });
+
+            addLog(`選択した${cardsToMove.length}枚のカードを「${targetZone.name}」へ移動しました。`);
+            clearSelection();
+            render();
+        }
+
+        function clearSelection() {
+            if (selectedCardIds.length > 0) {
+                selectedCardIds = [];
+                render();
+            }
+        }
+
+        // 山札にドラッグした時の特殊メニュー（重ね判定なし、上下のみ）
+        function showDeckDropMenu(e, draggedId, deckZone) {
+            menu.innerHTML = '';
+            addMenuGroup('山札の上下に置く');
+            addMenuItem('🔝 山札の一番上に置く (裏向き)', () => moveToDeckEdge(draggedId, deckZone, 'top', true));
+            addMenuItem('🔝 山札の一番上に置く (表向き)', () => moveToDeckEdge(draggedId, deckZone, 'top', false));
+            addMenuItem('🔜 山札の一番下に置く (裏向き)', () => moveToDeckEdge(draggedId, deckZone, 'bottom', true));
+            addMenuItem('🔜 山札の一番下に置く (表向き)', () => moveToDeckEdge(draggedId, deckZone, 'bottom', false));
+            showMenuAt(e, menu);
+        }
+        async function moveToDeckEdge(cardId, deckZone, position, faceDown) {
+            const loc = findCardLocation(cardId);
+            if (!loc) return;
+            saveState();
+            const card = loc.zone.cards.splice(loc.index, 1)[0];
+            card.faceDown = faceDown; card.rot = 0;
+            if (position === 'top') {
+                deckZone.cards.unshift(card);
+                addLog(`1枚のカードを「${deckZone.name}」の一番上に置きました。`);
+            } else {
+                deckZone.cards.push(card);
+                addLog(`1枚のカードを「${deckZone.name}」の一番下に置きました。`);
+            }
+            render();
+        }
+
+        function showDropChoiceMenu(e, draggedId, targetId) {
+            menu.innerHTML = '';
+            addMenuGroup('重ねる処理の選択');
+            addMenuItem('🔽 表向きで「下」に置く', () => applyDropStack(draggedId, targetId, 'under', false));
+            addMenuItem('🔽 裏向きで「下」に置く', () => applyDropStack(draggedId, targetId, 'under', true));
+            addMenuItem('🔼 表向きで「上」に置く', () => applyDropStack(draggedId, targetId, 'top', false));
+            addMenuItem('🔼 裏向きで「上」に置く', () => applyDropStack(draggedId, targetId, 'top', true));
+            showMenuAt(e, menu);
+        }
+
+        function showDropChoiceMenuForMulti(e, draggedIds, targetId) {
+            menu.innerHTML = '';
+            addMenuGroup(`選択中の${draggedIds.length}枚を重ねる`);
+            addMenuItem('🔽 表向きで「下」に置く', () => applyDropStackMulti(draggedIds, targetId, 'under', false));
+            addMenuItem('🔽 裏向きで「下」に置く', () => applyDropStackMulti(draggedIds, targetId, 'under', true));
+            addMenuItem('🔼 表向きで「上」に置く', () => applyDropStackMulti(draggedIds, targetId, 'top', false));
+            addMenuItem('🔼 裏向きで「上」に置く', () => applyDropStackMulti(draggedIds, targetId, 'top', true));
+            showMenuAt(e, menu);
+        }
+
+        async function applyDropStack(draggedId, targetId, position, isFaceDown) {
+            const draggedLoc = findCardLocation(draggedId);
+            const targetLoc = findCardLocation(targetId);
+            if (!draggedLoc || !targetLoc) return;
+
+            let hasStacks = (draggedLoc.card.stack && draggedLoc.card.stack.length > 0) || (draggedLoc.card.topCards && draggedLoc.card.topCards.length > 0);
+            let flatten = false;
+            if (hasStacks) {
+                const choice = await askAB("重なっているカードを重ねようとしています。\nどのように重ねますか？", "そのままの塊で重ねる", "バラバラに分解して重ねる");
+                flatten = (choice === 'B');
+            }
+
+            saveState();
+            const card = draggedLoc.zone.cards.splice(draggedLoc.index, 1)[0];
+
+            let cardsToMove = [];
+            if (flatten) {
+                if (card.topCards) cardsToMove.push(...card.topCards);
+                cardsToMove.push(card);
+                if (card.stack) cardsToMove.push(...card.stack);
+                card.topCards = []; card.stack = [];
+            } else {
+                cardsToMove.push(card);
+            }
+
+            cardsToMove.forEach(c => {
+                c.faceDown = isFaceDown; c.rot = 0;
+                if (position === 'under') {
+                    if (!targetLoc.card.stack) targetLoc.card.stack = [];
+                    targetLoc.card.stack.push(c);
+                } else if (position === 'top') {
+                    if (!targetLoc.card.topCards) targetLoc.card.topCards = [];
+                    targetLoc.card.topCards.push(c);
+                }
+            });
+            addLog(`カードを別のカードの「${position==='under'?'下':'上'}」に重ねました。`);
+            render();
+        }
+
+        async function applyDropStackMulti(draggedIds, targetId, position, isFaceDown) {
+            const targetLoc = findCardLocation(targetId);
+            if (!targetLoc) return;
+
+            let rawCards = [];
+            draggedIds.forEach(id => {
+                const loc = findCardLocation(id);
+                if (loc) rawCards.push(loc.card);
+            });
+
+            let hasStacks = false;
+            rawCards.forEach(c => {
+                if ((c.stack && c.stack.length > 0) || (c.topCards && c.topCards.length > 0)) hasStacks = true;
+            });
+
+            let flatten = false;
+            if (hasStacks) {
+                const choice = await askAB("重なっているカードが含まれています。\nどのように重ねますか？", "そのままの塊で重ねる", "すべてバラバラにして重ねる");
+                flatten = (choice === 'B');
+            }
+
+            saveState();
+            let cardsToMove = [];
+            draggedIds.forEach(id => {
+                const loc = findCardLocation(id);
+                if (loc) {
+                    const card = loc.zone.cards.splice(loc.index, 1)[0];
+                    if (flatten) {
+                        if (card.topCards) cardsToMove.push(...card.topCards);
+                        cardsToMove.push(card);
+                        if (card.stack) cardsToMove.push(...card.stack);
+                        card.topCards = []; card.stack = [];
+                    } else {
+                        cardsToMove.push(card);
+                    }
+                }
+            });
+
+            cardsToMove.forEach(c => {
+                c.faceDown = isFaceDown; c.rot = 0;
+                if (position === 'under') {
+                    if (!targetLoc.card.stack) targetLoc.card.stack = [];
+                    targetLoc.card.stack.push(c);
+                } else if (position === 'top') {
+                    if (!targetLoc.card.topCards) targetLoc.card.topCards = [];
+                    targetLoc.card.topCards.push(c);
+                }
+            });
+            addLog(`複数枚のカードを別のカードの「${position==='under'?'下':'上'}」に重ねました。`);
+            clearSelection();
+            render();
+        }
+
+        function lookAtTopCards(zone) {
+            const countInput = prompt("上から何枚見ますか？ (例: 3)", "3");
+            const count = parseInt(toHalfWidth(countInput));
+            if (!isNaN(count) && count > 0) {
+                if (zone.cards.length < count) return alert('山札の枚数が足りません！');
+                saveState();
+                for (let i = 0; i < count; i++) {
+                    modalWaitCards.push(zone.cards.shift());
+                }
+                addLog(`「${zone.name}」の上から${count}枚を確認しました。`);
+                currentModalMode = 'peek';
+                currentViewerZone = zone;
+                updateModalView();
+                openModalCommon();
+            }
+        }
+
+        function drawCards(zone) {
+            const countInput = prompt("何枚引きますか？", "1");
+            const count = parseInt(toHalfWidth(countInput));
+            if (!isNaN(count) && count > 0) {
+                if (zone.cards.length < count) return alert('山札の枚数が足りません！');
+                saveState();
+                const handZone = zones.find(z => z.id === 'hand');
+                if (!handZone) return alert('手札エリアが見つかりません');
+
+                for (let i = 0; i < count; i++) {
+                    const c = zone.cards.shift();
+                    c.faceDown = false;
+                    c.rot = 0;
+                    handZone.cards.push(c);
+                }
+                addLog(`「${zone.name}」から${count}枚ドローしました。`);
+                render();
+            }
+        }
+
+        async function discardRandomHandToWait() {
+            const handZone = zones.find(z => z.id === 'hand');
+            const waitZone = zones.find(z => z.id === 'wait');
+            if (!handZone || !waitZone) return;
+            if (handZone.cards.length === 0) return alert("手札がありません！");
+
+            saveState();
+            const randomIdx = Math.floor(Math.random() * handZone.cards.length);
+            const card = handZone.cards.splice(randomIdx, 1)[0];
+
+            let cardsToMove = [card];
+            if ((card.stack && card.stack.length > 0) || (card.topCards && card.topCards.length > 0)) {
+                const choice = await askAB("ランダム選択されたカードに重なりがあります。\nどう移動させますか？", "重なったまま移動", "バラバラにする");
+                if (choice === 'B') {
+                    cardsToMove = [];
+                    if (card.topCards) cardsToMove.push(...card.topCards);
+                    cardsToMove.push(card);
+                    if (card.stack) cardsToMove.push(...card.stack);
+                    card.topCards = []; card.stack = [];
+                }
+            }
+
+            cardsToMove.forEach(c => {
+                c.faceDown = false;
+                c.rot = 0;
+                waitZone.cards.push(c);
+            });
+            addLog(`手札からランダムに1枚棄却し、待機エリアへ送りました。`);
+            render();
+        }
+
+        function showZoneMenu(e, zone) {
+            menu.innerHTML = '';
+
+            if (selectedCardIds.length > 0) {
+                addMenuItem(`📥 選択中の ${selectedCardIds.length} 枚をここに移動`, () => moveSelectedCards(zone.id));
+                addDivider();
+            }
+
+            if (zone.id === 'hand') {
+                addMenuItem(isHandMasked ? '🎴 手札を見る (マスク解除)' : '🎴 手札を隠す (マスク)', () => toggleHandMask());
+                addDivider();
+                if (zone.cards.length > 0) {
+                    addMenuItem('🎲 ランダムに1枚選ぶ (ランダムハンデス等)', () => {
+                        const randomIdx = Math.floor(Math.random() * zone.cards.length);
+                        selectedCardIds = [zone.cards[randomIdx].id];
+                        render();
+                    });
+                    addDivider();
+                }
+            }
+
+            addMenuGroup('エリア操作');
+            if (zone.type === 'deck' || zone.type === 'grave' || zone.type === 'faceup_deck') {
+                if (zone.type === 'deck' || zone.type === 'faceup_deck') {
+                    addMenuItem('🔀 シャッフル', () => { saveState(); zone.cards.sort(() => Math.random() - 0.5); addLog(`「${zone.name}」をシャッフルしました。`); render(); });
+                    addMenuItem('🃏 指定枚数引く (手札へ)', () => drawCards(zone));
+                    addMenuItem('🚚 まとめて移動 (盤面の他エリアへ)', () => moveBulkFromDeck(zone));
+                    addMenuItem('👀 上から指定枚数を見る (めくる)', () => lookAtTopCards(zone));
+                }
+                addMenuItem('🔍 中身を一覧表示', () => openZoneViewerModal(zone));
+                addDivider();
+            }
+
+
+            if (!zone.isFixed) {
+                addMenuGroup('エリア管理 (カスタム)');
+                addMenuItem('✎ 名称変更', () => {
+                    const newName = prompt("新しいエリア名を入力してください", zone.name);
+                    if (newName) { saveState(); zone.name = newName; render(); }
+                });
+                addMenuItem('❌ このエリアを削除', async () => {
+                    if (zone.cards.length > 0) {
+                        const choice = await askAB(`「${zone.name}」にはカードがあります。\nエリアごと削除しますか？`, "はい（削除する）", "いいえ（キャンセル）");
+                        if (choice === 'B') return;
+                    }
+                    saveState();
+                    zones = zones.filter(z => z.id !== zone.id);
+                    render();
+                });
+            }
+            showMenuAt(e, menu);
+        }
+
+        function showCardMenu(e, card, cEl) {
+            menu.innerHTML = '';
+            const isMulti = selectedCardIds.includes(card.id) && selectedCardIds.length > 1;
+            const targets = isMulti ? selectedCardIds.map(id => findCardLocation(id)?.card).filter(c => c) : [card];
+
+            // 画像拡大（裏向きでない場合、右クリックメニューに追加）
+            if (!card.faceDown && !isMulti) {
+                addMenuItem('🔍 画像を大きく表示', () => openPreview(card.img));
+                addDivider();
+            }
+
+            if (card.faceDown && !isMulti) {
+                addMenuItem('👁️ こっそり確認 (3秒間ピーピング)', () => {
+                    const hadRotated = cEl.classList.contains('rotated-90');
+                    cEl.classList.remove('face-down', 'rotated-90');
+                    cEl.style.backgroundImage = `url(${card.img})`;
+                    cEl.style.boxShadow = "0 0 15px #00ffff";
+                    setTimeout(() => {
+                        cEl.classList.add('face-down');
+                        if (hadRotated) cEl.classList.add('rotated-90');
+                        cEl.style.boxShadow = "";
+                    }, 3000);
+                });
+                addDivider();
+            }
+
+            addMenuGroup(isMulti ? `向きの変更 (${targets.length}枚 一括)` : '向きの変更');
+            addMenuItem('⬆️ 縦向き (0°)', () => { saveState(); targets.forEach(c => c.rot = 0); render(); });
+            addMenuItem('➡️ 横向き (90°)', () => { saveState(); targets.forEach(c => c.rot = 90); render(); });
+            addMenuItem('⬇️ 逆向き (180°)', () => { saveState(); targets.forEach(c => c.rot = 180); render(); });
+
+            addDivider();
+            addMenuGroup(isMulti ? `表裏の変更 (${targets.length}枚 一括)` : '表裏の変更');
+            addMenuItem('👁️/🌚 表裏を切り替え', () => { saveState(); targets.forEach(c => c.faceDown = !c.faceDown); render(); });
+
+            addDivider();
+            addMenuGroup('カード状態・メモ');
+            addMenuItem('📝 カウント＆メモ機能を設定', () => openMemoModal(card, targets));
+
+            addDivider();
+            addMenuGroup('特殊操作 (重ねる)');
+            addMenuItem('📥 山札から指定枚数を「下」に重ねる', async () => {
+                const countInput = prompt("「下」に重ねる枚数を入力してください", "1");
+                const count = parseInt(toHalfWidth(countInput));
+                if (!isNaN(count) && count > 0) {
+                    const choice = await askAB("重ねるカードの向きを選んでください。", "裏向きで重ねる", "表向きで重ねる");
+                    targets.forEach(c => applyDeckToUnder(c.id, count, choice === 'A'));
+                }
+            });
+            addMenuItem('🔼 山札から指定枚数を「上」に重ねる', async () => {
+                const countInput = prompt("「上」に重ねる枚数を入力してください", "1");
+                const count = parseInt(toHalfWidth(countInput));
+                if (!isNaN(count) && count > 0) {
+                    const choice = await askAB("重ねるカードの向きを選んでください。", "裏向きで重ねる", "表向きで重ねる");
+                    targets.forEach(c => applyDeckToTop(c.id, count, choice === 'A'));
+                }
+            });
+
+            if (targets.some(c => c.topCards && c.topCards.length > 0)) {
+                addMenuGroup('上に重なっているカード');
+                addMenuItem('🪦 一番上のカードを外す【捨て札へ】', () => {
+                    saveState();
+                    targets.forEach(c => {
+                        if (c.topCards && c.topCards.length > 0) {
+                            const s = c.topCards.pop();
+                            s.faceDown = false;
+                            let g = zones.find(z => z.type === 'grave') || zones[0];
+                            g.cards.unshift(s);
+                        }
+                    });
+                    render();
+                });
+                addMenuItem('⏳ 一番上のカードを外す【待機エリアへ】', () => {
+                    saveState();
+                    targets.forEach(c => {
+                        if (c.topCards && c.topCards.length > 0) {
+                            const s = c.topCards.pop();
+                            let w = zones.find(z => z.id === 'wait') || zones[0];
+                            w.cards.push(s);
+                        }
+                    });
+                    render();
+                });
+            }
+
+            if ((card.stack && card.stack.length > 0) || (card.topCards && card.topCards.length > 0)) {
+                if (!isMulti) {
+                    addDivider();
+                    addMenuItem(`🔍 重なっているカードを一覧表示`, () => openCardStackModal(card));
+                }
+            }
+
+            addDivider();
+            addMenuGroup(isMulti ? `移動 (${targets.length}枚 一括)` : '移動');
+            const moveAction = (zoneId) => { isMulti ? moveSelectedCards(zoneId) : moveCardToZone(card.id, zoneId); };
+            addMenuItem('🔝 山札の上へ', () => moveAction('deck'));
+            addMenuItem('🪦 捨て札へ', () => moveAction('grave'));
+
+            showMenuAt(e, menu);
+        }
+
+        function addMenuItem(text, action) {
+            const item = document.createElement('div'); item.className = 'menu-item';
+            item.textContent = text;
+            item.onclick = () => { action(); menu.style.display = 'none'; };
+            menu.appendChild(item);
+        }
+        function addMenuGroup(text) {
+            const group = document.createElement('div'); group.className = 'menu-group';
+            group.textContent = text; menu.appendChild(group);
+        }
+        function addDivider() {
+            const div = document.createElement('div'); div.className = 'menu-divider'; menu.appendChild(div);
+        }
+
+        async function moveBulkFromDeck(zone) {
+            const countInput = prompt("何枚まとめて移動しますか？", "1");
+            if (!countInput) return;
+            const count = parseInt(toHalfWidth(countInput));
+            if (isNaN(count) || count <= 0) return;
+            if (zone.cards.length < count) return alert('山札の枚数が足りません！');
+            
+            const targetOptions = zones.filter(z => z.id !== zone.id);
+            let msg = "移動先を選んでください:\n";
+            targetOptions.forEach((z, i) => msg += `${i + 1}: ${z.name}\n`);
+            const destInput = prompt(msg, "1");
+            if (!destInput) return;
+            const destIdx = parseInt(toHalfWidth(destInput)) - 1;
+            if (isNaN(destIdx) || destIdx < 0 || destIdx >= targetOptions.length) return alert("無効な選択です");
+            
+            const targetZone = targetOptions[destIdx];
+            
+            saveState();
+            for (let i = 0; i < count; i++) {
+                const c = zone.cards.shift();
+                c.rot = 0;
+                if (targetZone.type === 'grave') c.faceDown = false;
+                else if (targetZone.type === 'faceup_deck') c.faceDown = false;
+                else if (targetZone.id === 'hand') c.faceDown = false;
+                else c.faceDown = true;
+                
+                targetZone.cards.push(c);
+            }
+            addLog(`「${zone.name}」から${count}枚まとめて「${targetZone.name}」へ移動しました。`);
+            render();
+        }
+
+        function loadImagesToZone(zone, asFaceUpDeck = false) {
+            const input = document.createElement('input');
+            input.type = 'file';
+            input.multiple = true;
+            input.accept = 'image/*';
+            input.onchange = e => {
+                const files = [...e.target.files];
+                if (files.length === 0) return;
+                let loadedCount = 0;
+                let newCards = [];
+                files.forEach(f => {
+                    const reader = new FileReader();
+                    reader.onload = ev => {
+                        const c = createCard(ev.target.result);
+                        c.faceDown = false;
+                        newCards.push(c);
+                        loadedCount++;
+                        if (loadedCount === files.length) {
+                            saveState();
+                            if (asFaceUpDeck) {
+                                const newZone = { id: 'z_' + Date.now(), name: zone.name + ' (山札)', type: 'faceup_deck', isFixed: false, cards: newCards };
+                                const idx = zones.findIndex(z => z.id === zone.id);
+                                zones.splice(idx + 1, 0, newZone);
+                            } else {
+                                zone.cards.push(...newCards);
+                            }
+                            render();
+                        }
+                    };
+                    reader.readAsDataURL(f);
+                });
+            };
+            input.click();
+        }
+
+        // --- モーダル制御 ---
+        let currentModalMode = null;
+        let currentViewerZone = null;
+        let currentModalMainCard = null;
+
+        let deckViewMode = 'horizontal'; // 'horizontal', 'grid'
+        function toggleDeckViewMode() {
+            if (deckViewMode === 'horizontal') deckViewMode = 'grid';
+            else deckViewMode = 'horizontal';
+            updateModalView();
+        }
+
+        // ★ モーダル内ドラッグ＆ドロップ用イベント
+        modalWaitWrapper.ondragover = e => {
+            if (e.dataTransfer.types.includes('application/x-modal-card-id')) e.preventDefault();
+        };
+        modalWaitWrapper.ondrop = async e => {
+            e.preventDefault(); e.stopPropagation();
+            const idStr = e.dataTransfer.getData('application/x-modal-card-id');
+            if (!idStr) return;
+            const cardId = parseInt(idStr);
+            const idsToMove = selectedCardIds.includes(cardId) && selectedCardIds.length > 1 ? [...selectedCardIds] : [cardId];
+
+            if (currentModalMode === 'stack' && idsToMove.includes(currentModalMainCard.id)) {
+                alert("メインのカードは移動できません。");
+                return;
+            }
+            await moveCardsToModalWait(idsToMove);
+        };
+
+        modalContent.ondragover = e => {
+            if (e.dataTransfer.types.includes('application/x-modal-card-id')) e.preventDefault();
+        };
+        modalContent.ondrop = async e => {
+            e.preventDefault(); e.stopPropagation();
+            const idStr = e.dataTransfer.getData('application/x-modal-card-id');
+            if (!idStr) return;
+            const cardId = parseInt(idStr);
+            const idsToMove = selectedCardIds.includes(cardId) && selectedCardIds.length > 1 ? [...selectedCardIds] : [cardId];
+
+            if (currentModalMode === 'stack' && idsToMove.includes(currentModalMainCard.id)) {
+                return;
+            }
+            await moveCardsToModalMain(idsToMove, 'bottom');
+        };
+
+        async function moveCardsToModalWait(ids) {
+            saveState();
+            let cards = extractCardsFromModalContext(ids);
+            selectedCardIds = selectedCardIds.filter(id => !ids.includes(id));
+            cards = await processStackedCards(cards);
+            cards.forEach(c => modalWaitCards.push(c));
+            updateModalView();
+        }
+
+        async function moveCardsToModalMain(ids, position = 'bottom') {
+            saveState();
+            let cards = extractCardsFromModalContext(ids);
+            selectedCardIds = selectedCardIds.filter(id => !ids.includes(id));
+            cards = await processStackedCards(cards);
+
+            if (currentModalMode === 'zone' || currentModalMode === 'peek') {
+                cards.forEach(c => {
+                    if (currentViewerZone.type === 'deck') c.faceDown = true;
+                    else if (currentViewerZone.type === 'grave') c.faceDown = false;
+                });
+                if (position === 'top') currentViewerZone.cards.unshift(...cards);
+                else currentViewerZone.cards.push(...cards);
+            } else if (currentModalMode === 'stack') {
+                if (position === 'top') currentModalMainCard.topCards.push(...cards);
+                else currentModalMainCard.stack.push(...cards);
+            }
+            updateModalView();
+            render();
+        }
+
+        function closeModal() {
+            if (modalWaitCards.length > 0) {
+                if ((currentModalMode === 'zone' || currentModalMode === 'peek') && currentViewerZone) {
+                    currentViewerZone.cards.unshift(...modalWaitCards);
+                } else {
+                    let w = zones.find(z => z.id === 'wait') || zones[0];
+                    w.cards.push(...modalWaitCards);
+                }
+                modalWaitCards = [];
+            }
+            modalOverlay.style.display = 'none';
+            currentModalMode = null;
+            currentModalMainCard = null;
+            currentViewerZone = null;
+            selectedCardIds = [];
+            render();
+        }
+
+        function openModalCommon() {
+            // position が reset されていれば初期位置を設定
+            if (!modalOverlay.style.left || !modalOverlay.style.top) {
+                modalOverlay.style.right = '20px';
+                modalOverlay.style.top = '60px';
+                modalOverlay.style.left = '';
+            }
+            modalOverlay.style.display = 'flex';
+            // ヘッダーバーをつかんでドラッグ移動
+            const headerBar = document.getElementById('modal-header-bar');
+            headerBar._dragHandler && headerBar.removeEventListener('mousedown', headerBar._dragHandler);
+            let startX, startY, origLeft, origTop;
+            const onMove = (e) => {
+                const nx = origLeft + (e.clientX - startX);
+                const ny = origTop + (e.clientY - startY);
+                modalOverlay.style.left = Math.max(0, Math.min(window.innerWidth - modalOverlay.offsetWidth, nx)) + 'px';
+                modalOverlay.style.top = Math.max(0, Math.min(window.innerHeight - 60, ny)) + 'px';
+                modalOverlay.style.right = 'auto';
+            };
+            const onUp = () => {
+                document.removeEventListener('mousemove', onMove);
+                document.removeEventListener('mouseup', onUp);
+                headerBar.style.cursor = 'grab';
+            };
+            headerBar._dragHandler = (e) => {
+                if (e.target.id === 'modal-close-x') return;
+                startX = e.clientX; startY = e.clientY;
+                const rect = modalOverlay.getBoundingClientRect();
+                origLeft = rect.left; origTop = rect.top;
+                modalOverlay.style.left = origLeft + 'px';
+                modalOverlay.style.top = origTop + 'px';
+                modalOverlay.style.right = 'auto';
+                headerBar.style.cursor = 'grabbing';
+                document.addEventListener('mousemove', onMove);
+                document.addEventListener('mouseup', onUp);
+            };
+            headerBar.addEventListener('mousedown', headerBar._dragHandler);
+        }
+
+        function openCardStackModal(mainCard) {
+            currentModalMode = 'stack';
+            currentModalMainCard = mainCard;
+            updateModalView();
+            openModalCommon();
+        }
+
+        function openZoneViewerModal(zone) {
+            currentModalMode = 'zone';
+            currentViewerZone = zone;
+            updateModalView();
+            openModalCommon();
+        }
+
+        function shuffleAndClose() {
+            if ((currentModalMode === 'zone' || currentModalMode === 'peek') && currentViewerZone && currentViewerZone.type === 'deck') {
+                saveState();
+                if (modalWaitCards.length > 0) {
+                    currentViewerZone.cards.unshift(...modalWaitCards);
+                    modalWaitCards = [];
+                }
+                currentViewerZone.cards.sort(() => Math.random() - 0.5);
+                addLog(`「${currentViewerZone.name}」をシャッフルしました。`);
+                render();
+            }
+            closeModal();
+        }
+
+        async function moveSelectedToWaitFromModal() {
+            const waitZone = zones.find(z => z.id === 'wait');
+            if (!waitZone) return alert('待機エリアが見つかりません');
+
+            saveState();
+            let extracted = extractCardsFromModalContext([...selectedCardIds]);
+            extracted = await processStackedCards(extracted);
+
+            extracted.forEach(c => {
+                c.rot = 0;
+                // 山札等の確認中なら表向きにするが、スタック(封印等)の確認中は裏向きを維持
+                if (currentModalMode === 'zone' || currentModalMode === 'peek') {
+                    c.faceDown = false;
+                }
+                waitZone.cards.push(c);
+            });
+            selectedCardIds = [];
+            updateModalView();
+            render();
+        }
+
+        function updateModalView() {
+            modalWaitWrapper.style.display = 'block';
+            modalContent.innerHTML = '';
+            modalWaitContent.innerHTML = '';
+            
+            // レイアウトリセット
+            modalContent.style.flexDirection = '';
+            modalContent.style.alignItems = '';
+            modalContent.style.justifyContent = '';
+
+            if (currentModalMode === 'peek') {
+                modalTitle.textContent = `${currentViewerZone.name} の上からめくったカード`;
+                modalContent.style.display = 'none';
+                document.getElementById('modal-divider').style.display = 'none';
+                document.getElementById('modal-subtitle').textContent = '▼ めくったカード (右クリックで各エリアへ移動) ▼';
+            } else {
+                modalContent.style.display = 'flex';
+                document.getElementById('modal-divider').style.display = 'block';
+                document.getElementById('modal-subtitle').textContent = '▼ 一時待機エリア (ドラッグ＆ドロップ可能) ▼';
+                if (currentModalMode === 'zone') {
+                    modalTitle.textContent = `${currentViewerZone.name} の中身 (${currentViewerZone.cards.length}枚)`;
+                } else if (currentModalMode === 'stack') {
+                    modalTitle.textContent = "重なっているカード一覧 (黄色枠がメイン)";
+                }
+            }
+
+            const createModalCard = (c, isMain, forceFaceUp = false, labelText = "", context = 'main') => {
+                const cEl = document.createElement('div');
+                const isSelected = selectedCardIds.includes(c.id);
+                const isVisualFaceDown = forceFaceUp ? false : c.faceDown;
+
+                let rotClass = '';
+                if (isVisualFaceDown) {
+                    if (currentModalMode === 'stack') rotClass = '';
+                    else rotClass = 'rotated-90';
+                }
+
+                cEl.className = `card ${isSelected ? 'selected' : ''} ${isVisualFaceDown ? 'face-down' : ''} ${rotClass}`;
+                // ★ モーダル内ではカードを小さく表示
+                cEl.style.width = '50px';
+                cEl.style.height = '70px';
+                cEl.style.backgroundSize = 'cover';
+                if (!isVisualFaceDown) cEl.style.backgroundImage = `url(${c.img})`;
+
+                if (isMain) cEl.style.boxShadow = "0 0 15px #ffcc00";
+
+                if (isSelected && !isMain) {
+                    const badge = document.createElement('div');
+                    badge.className = 'order-badge';
+                    badge.textContent = selectedCardIds.indexOf(c.id) + 1;
+                    badge.style.cssText += 'width:16px;height:16px;font-size:9px;top:-6px;left:-6px;';
+                    cEl.appendChild(badge);
+                }
+
+                if (c.memo) {
+                    const memoBadge = document.createElement('div');
+                    memoBadge.style.cssText = 'position:absolute; top:-5px; right:-5px; background:#e91e63; color:white; border-radius:10px; padding:2px 6px; font-size:10px; font-weight:bold; box-shadow:0 2px 4px rgba(0,0,0,0.8); z-index:25; white-space:nowrap; pointer-events:none; border: 1px solid #fff; text-align: center;';
+                    memoBadge.textContent = c.memo;
+                    cEl.appendChild(memoBadge);
+                }
+
+                if (labelText) {
+                    const label = document.createElement('div');
+                    label.style.position = 'absolute';
+                    label.style.bottom = '-18px';
+                    label.style.left = '50%';
+                    label.style.transform = 'translateX(-50%)';
+                    label.style.width = '80px';
+                    label.style.textAlign = 'center';
+                    label.style.fontSize = '9px';
+                    label.style.color = '#fff';
+                    label.style.background = '#000';
+                    label.style.padding = '1px 0';
+                    label.style.borderRadius = '3px';
+                    label.style.pointerEvents = 'none';
+                    label.style.whiteSpace = 'nowrap';
+                    label.style.overflow = 'hidden';
+                    label.textContent = labelText;
+                    cEl.appendChild(label);
+                    cEl.style.marginBottom = '20px';
+                }
+
+                if (!isMain) {
+                    cEl.draggable = true;
+                    cEl.ondragstart = (e) => {
+                        e.dataTransfer.setData('application/x-modal-card-id', c.id.toString());
+                        e.dataTransfer.setData('application/x-modal-card-context', context);
+                        e.stopPropagation();
+                    };
+                    // D&D並び替え用：ドラッグオーバーでハイライト
+                    cEl.ondragover = (e) => {
+                        if (e.dataTransfer.types.includes('application/x-modal-card-id')) {
+                            e.preventDefault();
+                            cEl.style.outline = '2px solid #0078d7';
+                        }
+                    };
+                    cEl.ondragleave = () => { cEl.style.outline = ''; };
+                    cEl.ondrop = (e) => {
+                        e.preventDefault(); e.stopPropagation();
+                        cEl.style.outline = '';
+                        const srcId = parseInt(e.dataTransfer.getData('application/x-modal-card-id'));
+                        const srcCtx = e.dataTransfer.getData('application/x-modal-card-context');
+                        if (isNaN(srcId) || srcId === c.id || srcCtx !== context) return;
+                        saveState();
+                        // contextに応じてリストを取得して並び替え
+                        let list;
+                        if (context === 'main') list = currentModalMode === 'zone' ? currentViewerZone.cards : null;
+                        else if (context === 'wait') list = modalWaitCards;
+                        if (!list) return;
+                        const fromIdx = list.findIndex(x => x.id === srcId);
+                        const toIdx = list.findIndex(x => x.id === c.id);
+                        if (fromIdx === -1 || toIdx === -1) return;
+                        const [moved] = list.splice(fromIdx, 1);
+                        list.splice(toIdx, 0, moved);
+                        updateModalView();
+                        render();
+                    };
+                }
+
+                cEl.onclick = (e) => {
+                    e.stopPropagation();
+                    if (isMain) return alert("メインのカードは一覧からは直接移動できません。\n盤面から移動させてください。");
+                    const idx = selectedCardIds.indexOf(c.id);
+                    if (idx === -1) { selectedCardIds.push(c.id); }
+                    else { selectedCardIds.splice(idx, 1); }
+                    updateModalView();
+                    render();
+                };
+
+                cEl.oncontextmenu = (e) => {
+                    e.stopPropagation(); e.preventDefault();
+                    if (isMain) {
+                        // メインカードも右クリックで画像拡大できる
+                        if (!isVisualFaceDown) openPreview(c.img);
+                        return;
+                    }
+                    showModalExtractMenu(e, c, cEl, isVisualFaceDown ? null : c.img);
+                };
+                return cEl;
+            };
+
+            if (currentModalMode === 'zone') {
+                if (currentViewerZone.type === 'deck') {
+                    if (deckViewMode === 'horizontal') {
+                        modalContent.style.flexDirection = 'row';
+                        modalContent.style.flexWrap = 'nowrap';
+                        modalContent.style.overflowX = 'auto';
+                        modalContent.style.alignItems = 'center';
+                        modalContent.style.justifyContent = 'flex-start';
+                        currentViewerZone.cards.forEach(c => modalContent.appendChild(createModalCard(c, false, true, '', 'main')));
+                    } else {
+                        // grid
+                        modalContent.style.flexDirection = 'row';
+                        modalContent.style.flexWrap = 'wrap';
+                        modalContent.style.overflowX = 'visible';
+                        modalContent.style.alignItems = 'center';
+                        modalContent.style.justifyContent = 'center';
+                        currentViewerZone.cards.forEach(c => modalContent.appendChild(createModalCard(c, false, true, '', 'main')));
+                    }
+                } else {
+                    currentViewerZone.cards.forEach(c => modalContent.appendChild(createModalCard(c, false, true, '', 'main')));
+                }
+            } else if (currentModalMode === 'stack') {
+                if (currentModalMainCard.topCards) {
+                    const tops = [...currentModalMainCard.topCards].reverse();
+                    tops.forEach((c, i) => modalContent.appendChild(createModalCard(c, false, false, `上: ${i + 1}枚目${i === 0 ? ' (一番上)' : ''}`, 'main')));
+                }
+                modalContent.appendChild(createModalCard(currentModalMainCard, true, false, "メイン", 'main'));
+                if (currentModalMainCard.stack) {
+                    currentModalMainCard.stack.forEach((c, i) => modalContent.appendChild(createModalCard(c, false, false, `下: ${i + 1}枚目`, 'main')));
+                }
+            }
+
+            // ★ 一時待機エリアの描画時、スタック表示モードの場合は forceFaceUp を false (元の表裏を維持) にする
+            const forceWaitFaceUp = (currentModalMode === 'zone' && currentViewerZone && currentViewerZone.type === 'deck') || currentModalMode === 'peek';
+            modalWaitCards.forEach(c => {
+                modalWaitContent.appendChild(createModalCard(c, false, forceWaitFaceUp, '', 'wait'));
+            });
+
+            const selectedCount = selectedCardIds.length;
+            let buttonsHtml = `<button class="btn-modal" onclick="closeModal()">閉じる</button>`;
+            if ((currentModalMode === 'zone' || currentModalMode === 'peek') && currentViewerZone.type === 'deck') {
+                const btnText = currentModalMode === 'peek' ? '🔀 残りを戻してシャッフル' : '🔀 シャッフルして閉じる';
+                buttonsHtml += `<button class="btn-modal btn-modal-primary" onclick="shuffleAndClose()">${btnText}</button>`;
+                
+                if (currentModalMode === 'zone') {
+                    const modeLabel = deckViewMode === 'horizontal' ? '表示: 横スクロール' : '表示: 全一覧(グリッド)';
+                    buttonsHtml += `<button class="btn-modal" style="background:#d48806; font-weight:bold; color:#fff;" onclick="toggleDeckViewMode()">🔄 ${modeLabel}</button>`;
+                }
+            }
+            if (selectedCount > 0) {
+                buttonsHtml += `<button class="btn-modal btn-modal-success" onclick="moveSelectedToWaitFromModal()">📥 選択中の ${selectedCount} 枚を盤面の待機エリアへ</button>`;
+            }
+            modalButtons.innerHTML = buttonsHtml;
+
+            // ★ 盤面の各エリアへのD&Dドロップゾーンを表示
+            renderModalFieldZones();
+            scheduleNetworkStateSync();
+        }
+
+        let modalFieldZonesCollapsed = false;
+
+        function renderModalFieldZones() {
+            const fieldZonesDiv = document.getElementById('modal-field-zones');
+            const divider2 = document.getElementById('modal-divider2');
+            fieldZonesDiv.innerHTML = '';
+            divider2.style.display = 'block';
+            fieldZonesDiv.style.display = 'block';
+
+            const label = document.createElement('div');
+            label.style.cssText = 'width:100%; font-size:11px; color:#aaa; font-weight:bold; background:#2a2a2a; padding:5px 8px; box-sizing:border-box; cursor:pointer; display:flex; justify-content:space-between; align-items:center; border-radius:4px; user-select:none; margin-bottom:4px;';
+            label.innerHTML = '<span>' + (modalFieldZonesCollapsed ? '▶' : '▼') + ' 盤面エリアへ直接D&Dで移動できます</span>' +
+                '<span style="font-size:10px;color:#888;">' + (modalFieldZonesCollapsed ? '▼ 展開' : '▲ 最小化') + '</span>';
+            fieldZonesDiv.appendChild(label);
+
+            const grid = document.createElement('div');
+            grid.style.cssText = 'display:' + (modalFieldZonesCollapsed ? 'none' : 'flex') + '; flex-wrap:wrap; gap:6px; width:100%; padding:4px 0;';
+
+            label.onclick = () => {
+                modalFieldZonesCollapsed = !modalFieldZonesCollapsed;
+                renderModalFieldZones();
+            };
+
+            zones.forEach(z => {
+                const zBtn = document.createElement('div');
+                zBtn.style.cssText = `
+                    background: rgba(255,255,255,0.06);
+                    border: 2px dashed #666;
+                    border-radius: 6px;
+                    padding: 6px 10px;
+                    min-width: 90px;
+                    flex: 1;
+                    cursor: pointer;
+                    font-size: 12px;
+                    color: #ccc;
+                    text-align: center;
+                    transition: background 0.15s, border-color 0.15s;
+                `;
+                zBtn.textContent = `${z.name} (${z.cards.length}枚)`;
+
+                zBtn.ondragover = (e) => {
+                    if (e.dataTransfer.types.includes('application/x-modal-card-id')) {
+                        e.preventDefault();
+                        zBtn.style.background = 'rgba(0,120,215,0.35)';
+                        zBtn.style.borderColor = '#0078d7';
+                    }
+                };
+                zBtn.ondragleave = () => {
+                    zBtn.style.background = 'rgba(255,255,255,0.06)';
+                    zBtn.style.borderColor = '#666';
+                };
+                zBtn.ondrop = async (e) => {
+                    e.preventDefault(); e.stopPropagation();
+                    zBtn.style.background = 'rgba(255,255,255,0.06)';
+                    zBtn.style.borderColor = '#666';
+                    const idStr = e.dataTransfer.getData('application/x-modal-card-id');
+                    if (!idStr) return;
+                    const cardId = parseInt(idStr);
+                    const idsToMove = selectedCardIds.includes(cardId) && selectedCardIds.length > 1 ? [...selectedCardIds] : [cardId];
+                    if (currentModalMode === 'stack' && idsToMove.includes(currentModalMainCard.id)) {
+                        alert("メインのカードは直接移動できません。");
+                        return;
+                    }
+                    await moveModalCardsToFieldZone(idsToMove, z.id);
+                };
+
+                grid.appendChild(zBtn);
+            });
+            fieldZonesDiv.appendChild(grid);
+        }
+
+        async function moveModalCardsToFieldZone(ids, targetZoneId) {
+            saveState();
+            const idsToExtract = [...ids];
+            let cards = extractCardsFromModalContext(idsToExtract);
+            selectedCardIds = selectedCardIds.filter(id => !idsToExtract.includes(id));
+            cards = await processStackedCards(cards);
+
+            const targetZone = zones.find(z => z.id === targetZoneId);
+            if (!targetZone) return;
+
+            cards.forEach(c => {
+                c.rot = 0;
+                if (targetZone.type === 'deck') c.faceDown = true;
+                else if (targetZone.type === 'faceup_deck') c.faceDown = false;
+                else if (targetZone.type === 'grave') c.faceDown = false;
+                else if (targetZone.id === 'hand') c.faceDown = false;
+                else if (currentModalMode === 'zone' || currentModalMode === 'peek') c.faceDown = false;
+                targetZone.cards.push(c);
+            });
+            updateModalView();
+            render();
+        }
+
+        function extractCardsFromModalContext(idsToExtract) {
+            let extracted = [];
+            idsToExtract.forEach(id => {
+                let idx = modalWaitCards.findIndex(c => c.id === id);
+                if (idx !== -1) { extracted.push(modalWaitCards.splice(idx, 1)[0]); return; }
+
+                if (currentModalMode === 'zone') {
+                    idx = currentViewerZone.cards.findIndex(c => c.id === id);
+                    if (idx !== -1) { extracted.push(currentViewerZone.cards.splice(idx, 1)[0]); return; }
+                } else if (currentModalMode === 'stack') {
+                    idx = currentModalMainCard.topCards.findIndex(c => c.id === id);
+                    if (idx !== -1) { extracted.push(currentModalMainCard.topCards.splice(idx, 1)[0]); return; }
+                    idx = currentModalMainCard.stack.findIndex(c => c.id === id);
+                    if (idx !== -1) { extracted.push(currentModalMainCard.stack.splice(idx, 1)[0]); return; }
+                }
+            });
+            return extracted;
+        }
+
+        function showModalExtractMenu(e, clickedCard, cEl, imgSrc = null) {
+            menu.innerHTML = '';
+            const isMulti = selectedCardIds.includes(clickedCard.id) && selectedCardIds.length > 1;
+            const countText = isMulti ? `${selectedCardIds.length}枚を一括で` : 'このカードを';
+
+            // 画像拡大（表向きで imgSrc がある場合）
+            if (imgSrc && !isMulti) {
+                addMenuItem('🔍 画像を大きく表示', () => openPreview(imgSrc));
+                addDivider();
+            }
+
+            if (clickedCard.faceDown && !isMulti && currentModalMode !== 'peek' && currentModalMode !== 'zone') {
+                addMenuItem('👁️ こっそり確認 (3秒間ピーピング)', () => {
+                    const hadRotated = cEl.classList.contains('rotated-90');
+                    cEl.classList.remove('face-down', 'rotated-90');
+                    cEl.style.backgroundImage = `url(${clickedCard.img})`;
+                    cEl.style.boxShadow = "0 0 15px #00ffff";
+                    setTimeout(() => {
+                        cEl.classList.add('face-down');
+                        if (hadRotated) cEl.classList.add('rotated-90');
+                        cEl.style.boxShadow = "";
+                    }, 3000);
+                });
+                addDivider();
+            }
+
+            addMenuGroup(`${countText}移動`);
+
+            const moveToZone = async (targetZoneId, position = 'bottom') => {
+                saveState();
+                const idsToExtract = isMulti ? [...selectedCardIds] : [clickedCard.id];
+                let cards = extractCardsFromModalContext(idsToExtract);
+                selectedCardIds = selectedCardIds.filter(id => !idsToExtract.includes(id));
+
+                cards = await processStackedCards(cards);
+
+                const targetZone = zones.find(z => z.id === targetZoneId);
+                if (!targetZone) return;
+
+                cards.forEach(c => {
+                    c.rot = 0;
+                    if (targetZone.type === 'deck') c.faceDown = true;
+                    else if (targetZone.type === 'faceup_deck') c.faceDown = false;
+                    else if (targetZone.type === 'grave') c.faceDown = false;
+                    else if (targetZone.id === 'hand') c.faceDown = false;
+                    else {
+                        // ★ 山札などからの移動時は表向き、スタックからの移動は元の向きを維持
+                        if (currentModalMode === 'zone' || currentModalMode === 'peek') {
+                            c.faceDown = false;
+                        }
+                    }
+
+                    if (position === 'top') targetZone.cards.unshift(c);
+                    else targetZone.cards.push(c);
+                });
+                updateModalView();
+                render();
+            };
+
+            const moveToModalWait = async () => {
+                saveState();
+                const idsToExtract = isMulti ? [...selectedCardIds] : [clickedCard.id];
+                let cards = extractCardsFromModalContext(idsToExtract);
+                selectedCardIds = selectedCardIds.filter(id => !idsToExtract.includes(id));
+                cards = await processStackedCards(cards);
+                cards.forEach(c => modalWaitCards.push(c));
+                updateModalView();
+            };
+
+            const moveToModalZone = async (position) => {
+                saveState();
+                const idsToExtract = isMulti ? [...selectedCardIds] : [clickedCard.id];
+                let cards = extractCardsFromModalContext(idsToExtract);
+                selectedCardIds = selectedCardIds.filter(id => !idsToExtract.includes(id));
+                cards = await processStackedCards(cards);
+
+                if (currentModalMode === 'zone' || currentModalMode === 'peek') {
+                    cards.forEach(c => {
+                        if (currentViewerZone.type === 'deck') c.faceDown = true;
+                        else if (currentViewerZone.type === 'grave') c.faceDown = false;
+                    });
+                    if (position === 'top') currentViewerZone.cards.unshift(...cards);
+                    else currentViewerZone.cards.push(...cards);
+                } else if (currentModalMode === 'stack') {
+                    if (position === 'top') currentModalMainCard.topCards.push(...cards);
+                    else currentModalMainCard.stack.push(...cards);
+                }
+                updateModalView();
+                render();
+            };
+
+            if (currentModalMode === 'peek') {
+                addMenuItem('🔝 山札(元の場所)の一番上へ戻す', () => moveToModalZone('top'));
+                addMenuItem('⬇️ 山札(元の場所)の一番下へ送る', () => moveToModalZone('bottom'));
+            } else {
+                const isFromWait = modalWaitCards.some(c => c.id === clickedCard.id);
+                if (!isFromWait) {
+                    addMenuItem('👇 モーダル内の一時待機エリアへ送る', () => moveToModalWait());
+                    addDivider();
+                    addMenuItem('🔝 今の場所の一番上へ', () => moveToModalZone('top'));
+                    addMenuItem('⬇️ 今の場所の一番下へ', () => moveToModalZone('bottom'));
+                } else {
+                    addMenuItem('🔝 元の場所の一番上へ戻す', () => moveToModalZone('top'));
+                    addMenuItem('⬇️ 元の場所の一番下へ戻す', () => moveToModalZone('bottom'));
+                }
+            }
+
+            addDivider();
+            addMenuGroup('盤面の各エリアへ移動');
+            zones.forEach(z => {
+                if (currentModalMode !== 'zone' || z.id !== currentViewerZone.id) {
+                    addMenuItem(`➡️ ${z.name}へ`, () => moveToZone(z.id, 'bottom'));
+                }
+            });
+
+            showMenuAt(e, menu);
+        }
+
+        function updateCardScale(val) {
+            document.documentElement.style.setProperty('--card-w', Math.floor(70 * val) + 'px');
+            document.documentElement.style.setProperty('--card-h', Math.floor(100 * val) + 'px');
+        }
+
+        function loadFilesAsDataUrls(files) {
+            return Promise.all(files.map(file => new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = ev => resolve(ev.target.result);
+                reader.onerror = () => reject(reader.error);
+                reader.readAsDataURL(file);
+            })));
+        }
+
+        document.getElementById('loader').onchange = async e => {
+            const files = [...e.target.files];
+            pool = await loadFilesAsDataUrls(files);
+            alert(`${pool.length}枚の画像をメイン山札用に読み込みました。`);
+        };
+
+        document.getElementById('loader-extra').onchange = async e => {
+            const files = [...e.target.files];
+            poolExtra = await loadFilesAsDataUrls(files);
+            alert(`${poolExtra.length}枚の画像をEX(公開)山札用に読み込みました。`);
+        };
+
+        document.getElementById('loader-deck2').onchange = async e => {
+            const files = [...e.target.files];
+            poolDeck2 = await loadFilesAsDataUrls(files);
+            alert(`${poolDeck2.length}枚の画像を第2山札用に読み込みました。`);
+        };
+
+        document.getElementById('state-loader').onchange = async e => {
+            const file = e.target.files && e.target.files[0];
+            e.target.value = '';
+            if (!file) return;
+
+            try {
+                const data = JSON.parse(await file.text());
+                if (!confirm('現在の盤面を、保存ファイルの内容で置き換えます。よろしいですか？')) return;
+                applyWorkspaceSaveData(data);
+            } catch (err) {
+                console.warn('Save file load error', err);
+                alert('盤面ファイルを読み込めませんでした。');
+            }
+        };
+
+        function initGame() {
+            if (pool.length === 0 && poolExtra.length === 0 && poolDeck2.length === 0) return alert('先に画像を読み込んでください。');
+            saveState();
+            
+            zones.forEach(z => z.cards = []);
+            
+            if (pool.length > 0) {
+                const deckZone = zones.find(z => z.type === 'deck' && z.isFixed);
+                if (deckZone) {
+                    const deck = pool.map(img => createCard(img));
+                    deck.sort(() => Math.random() - 0.5);
+                    deckZone.cards = deck;
+                }
+            }
+
+            if (poolDeck2.length > 0) {
+                let deck2Zone = zones.find(z => z.name.includes('第2山札') || z.id === 'deck2');
+                if (!deck2Zone) {
+                    deck2Zone = { id: 'deck2', name: '第2山札', type: 'deck', isFixed: false, cards: [] };
+                    zones.push(deck2Zone);
+                }
+                const deck2 = poolDeck2.map(img => createCard(img));
+                deck2.sort(() => Math.random() - 0.5);
+                deck2Zone.cards = deck2;
+            }
+
+            if (poolExtra.length > 0) {
+                let extraZone = zones.find(z => z.type === 'faceup_deck');
+                if (!extraZone) {
+                    extraZone = { id: 'extra', name: 'EX(公開)山札', type: 'faceup_deck', isFixed: false, cards: [] };
+                    zones.push(extraZone);
+                }
+                const extraDeck = poolExtra.map(img => {
+                    const c = createCard(img);
+                    c.faceDown = false;
+                    return c;
+                });
+                extraZone.cards = extraDeck;
+            }
+
+            selectedCardIds = [];
+            modalWaitCards = [];
+            addLog(`ゲームを初期化し、山札を作成しました。`);
+            render();
+        }
+
+        window.onclick = e => {
+            const isInsideModal = e.target.closest('#modal-overlay')
+                || e.target.closest('#dialog-overlay')
+                || e.target.closest('#network-modal-overlay')
+                || e.target.closest('#welcome-modal-overlay')
+                || e.target.closest('#help-modal-overlay')
+                || e.target.closest('#feedback-modal-overlay')
+                || e.target.closest('#memo-modal-overlay')
+                || e.target.closest('#diagnostic-modal-overlay');
+            const isInsideToolsPanel = e.target.closest('#more-tools-panel') || e.target.closest('#more-tools-button');
+
+            if (!isInsideToolsPanel) closeToolsPanel();
+
+            if (!e.target.closest('#context-menu') && !isInsideModal && !isInsideToolsPanel) {
+                menu.style.display = 'none';
+            }
+            if (!e.target.closest('.card') && !e.target.closest('#context-menu') && !e.target.closest('#toolbar') && !e.target.closest('#preview-overlay') && !isInsideModal && !isInsideToolsPanel && !e.target.closest('.resizer')) {
+                clearSelection();
+            }
+        };
+
+        let activeResizer = null;
+        let startY = 0;
+        let startPrevH = 0;
+        let startNextH = 0;
+
+        document.querySelectorAll('.resizer').forEach(resizer => {
+            resizer.addEventListener('mousedown', e => {
+                activeResizer = resizer;
+                startY = e.clientY;
+                const prev = resizer.previousElementSibling;
+                const next = resizer.nextElementSibling;
+                startPrevH = prev.getBoundingClientRect().height;
+                startNextH = next.getBoundingClientRect().height;
+                resizer.classList.add('dragging');
+                document.body.style.cursor = 'row-resize';
+                e.preventDefault();
+            });
+        });
+
+        document.addEventListener('mousemove', e => {
+            if (!activeResizer) return;
+            const dy = e.clientY - startY;
+            const prev = activeResizer.previousElementSibling;
+            const next = activeResizer.nextElementSibling;
+            const newPrevH = Math.max(60, startPrevH + dy);
+            const newNextH = Math.max(60, startNextH - dy);
+            
+            if (newPrevH > 60 && newNextH > 60) {
+                prev.style.flex = `0 0 ${newPrevH}px`;
+                next.style.flex = `0 0 ${newNextH}px`;
+            } else {
+                const total = startPrevH + startNextH;
+                if (newPrevH <= 60) {
+                    prev.style.flex = `0 0 60px`;
+                    next.style.flex = `0 0 ${total - 60}px`;
+                } else if (newNextH <= 60) {
+                    next.style.flex = `0 0 60px`;
+                    prev.style.flex = `0 0 ${total - 60}px`;
+                }
+            }
+        });
+
+        document.addEventListener('mouseup', () => {
+            if (activeResizer) {
+                activeResizer.classList.remove('dragging');
+                activeResizer = null;
+                document.body.style.cursor = '';
+            }
+        });
+
+        render();
+    </script>
+</body>
+
+</html>
